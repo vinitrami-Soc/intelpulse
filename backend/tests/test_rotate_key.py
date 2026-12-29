@@ -30,7 +30,10 @@ async def sealed(people):
     assert (await ada.patch("/api/settings", json={"keys": {"otx": OTX_KEY}})).status_code == 200
     made = await ada.post("/api/triage", json={"text": PASTE, "title": "Perimeter"})
     assert made.status_code == 200, made.text
-    return ada, made.json()["case_id"]
+    case_id = made.json()["case_id"]
+    assert (await ada.post(f"/api/cases/{case_id}/notes", json={"text": "Called the owner of web-01."})).status_code == 201
+    assert (await ada.post("/api/notifiers", json={"kind": "webhook", "name": "SOAR", "url": "https://soar.example.com/hook"})).status_code == 201
+    return ada, case_id
 
 
 @pytest.fixture
@@ -56,7 +59,7 @@ async def test_everything_sealed_opens_with_the_new_key_and_not_the_old(sealed):
     async with session_scope() as db:
         settings_rows = (await db.execute(select(Setting).where(Setting.sealed.is_not(None)))).scalars().all()
         inputs = (await db.execute(select(CaseInput))).scalars().all()
-    assert counts == {"settings": len(settings_rows), "case_inputs": 1} and counts["settings"] >= 1
+    assert counts == {"settings": len(settings_rows), "case_inputs": 1, "case_notes": 1, "notifiers": 1} and counts["settings"] >= 1
     for row in settings_rows:
         bound = f"settings:{row.workspace_id}:{row.key}"
         new.open(row.sealed, bound)
@@ -72,7 +75,9 @@ async def test_the_server_started_on_the_new_key_reads_it_all(sealed, started_on
     ada, case_id = sealed
     await _rotate(server_box(), Box.from_b64(NEW))
     started_on(NEW)
-    assert (await ada.get(f"/api/cases/{case_id}")).json()["raw_input"].startswith("Sep 18")
+    case = (await ada.get(f"/api/cases/{case_id}")).json()
+    assert case["raw_input"].startswith("Sep 18") and case["notes"][0]["text"] == "Called the owner of web-01."
+    assert (await ada.get("/api/notifiers")).json()["notifiers"][0]["host"] == "soar.example.com"
     async with session_scope() as db:
         assert await store.get_secret(db, server_box(), 1, "provider_key:otx") == OTX_KEY
 

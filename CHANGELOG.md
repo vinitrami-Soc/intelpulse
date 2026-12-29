@@ -34,6 +34,14 @@ JSON report are the public interface.
   - **Log sources**: who sends, who has stopped, how to send, and a box to paste any log into.
 - **The demo is the product.** It runs the real engine in the tab on three synthetic days of raw logs,
   keeps them coming, and has five attacks to launch and watch being caught.
+- **A case is a place to work.** Its alerts, notes, indicators, evidence and tickets on one page, with one
+  line of activity: every change and every note, in order. An alert of the same story joins the case, and
+  closing the case closes them all.
+  - A case has a priority: its indicators' verdict, or the severity of what opened it when that is higher.
+    A critical detection whose addresses no feed knew used to open a case that read "informational".
+  - `GET /api/cases/{id}/stix`: the case as a STIX 2.1 bundle, for MISP, OpenCTI and others.
+- **Telling people.** Slack, Microsoft Teams, Discord, a signed webhook or email, when an alert or a case
+  opens. Text from a log cannot mention, format or link in them.
 - Settings has how long log events are kept, and Server the daily event budget.
 - **The SIEM's storage and API.** Send logs to `POST /api/events` as text, NDJSON or JSON, gzip or
   plain; to Splunk's collector addresses, so Vector, Fluent Bit, OpenTelemetry and Docker send here
@@ -55,6 +63,9 @@ JSON report are the public interface.
 
 ### Changed
 
+- `POST /api/alerts/{id}/case` takes a `case_id`, to add the alert to a case instead of opening one.
+- The browser's engine tells a domain from a user name or a file by the server's own lists: the demo took
+  `j.okafor` and `index.html` for domains.
 - Triage queue, Triage history and SOC tickets are one pane, **Cases**; Attack surface is **Entities**;
   Attack narratives are in **Campaigns** and in each alert. The old addresses still open them.
 - Accounts every machine has (`root`, `Administrator`, `SYSTEM`) are not counted as one person, so they
@@ -83,6 +94,8 @@ JSON report are the public interface.
 
 ### Removed
 
+- **The shared `API_TOKEN` of 1.x**, deprecated in 2.0. A script that still sends it gets `401`: make it an
+  API token in the console.
 - The demo's typed figures. The overview said 127 open findings over a bar that added up to 40.
 - `bulk_triage`, a task nothing called, and `VIRUSTOTAL_API_KEY`, a setting nothing read.
 

@@ -92,8 +92,8 @@ def test_wildcards(pattern, value, match):
 
 def test_a_hostile_pattern_cannot_stop_the_intake():
     evil = {"message": "", "x": "a" * 4_000 + "!"}
-    started = time.perf_counter()
+    started = time.process_time()          # our own work: another process on the machine is not a slow pattern
     assert not found("x:/(a+)+$/", evil)
     assert not found("x:/(a|aa)+$/", evil)
     assert not found("x:" + "*a" * 30 + "b", evil)
-    assert time.perf_counter() - started < 1.5
+    assert time.process_time() - started < 1.5

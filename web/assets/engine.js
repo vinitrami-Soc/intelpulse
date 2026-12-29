@@ -49,10 +49,9 @@
   const CVE_RE = /\bCVE-\d{4}-\d{4,7}\b/gi;
   const DOMAIN_RE = /\b(?:(?!-)[a-z0-9-]{1,63}(?<!-)\.){1,20}[a-z]{2,24}\b/gi;
 
-  const FILE_SUFFIXES = new Set(("exe dll sys bat cmd ps1 vbs js jar lnk scr doc docx xls xlsx " +
-    "ppt pptx pdf zip rar 7z png jpg jpeg gif svg ico css log txt tmp dat bin iso msi conf cfg " +
-    "ini xml yml yaml json py sh db sqlite local localdomain internal corp lan home arpa invalid " +
-    "example test").split(" "));
+  /* the server's own lists (backend/app/ioc.py, tlds.py), generated: a list typed here fell behind,
+     and the demo took `j.okafor` and `index.html` for domains */
+  const FILE_SUFFIXES = new Set(content.domains.files.split(" ")), TLDS = new Set(content.domains.tlds.split(" "));
 
   const JSON_IOC_KEYS = new Set(["ip", "ipaddress", "ip_address", "src_ip", "dst_ip", "sourceip",
     "destinationip", "src", "dst", "remoteaddress", "remoteip", "clientip", "host", "hostname",
@@ -104,11 +103,13 @@
     return true;
   }
 
-  function isPlausibleDomain(value) {
+  const isTld = (label) => (label.startsWith("xn--") ? label.length > 4 : /^[a-z]{2}$/.test(label) || TLDS.has(label));
+  /* declared: its place already says it is a host (of a URL, after an @, typed alone), so it cannot be a file */
+  function isPlausibleDomain(value, declared) {
     const host = String(value).replace(/^\.+|\.+$/g, "").toLowerCase();
     if (!host.includes(".") || host.length > 253) return false;
     const tld = host.split(".").pop();
-    if (FILE_SUFFIXES.has(tld) || /^\d+$/.test(tld)) return false;
+    if ((!declared && FILE_SUFFIXES.has(tld)) || !isTld(tld)) return false;
     return !/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host);
   }
 
@@ -125,7 +126,7 @@
     if (/^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(token)) return "hash";
     if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$/i.test(token)) return "email";
     if (ipOctets(token)) return isPublicIp(token, options) ? "ip" : null;
-    return isPlausibleDomain(token) ? "domain" : null;
+    return isPlausibleDomain(token, true) ? "domain" : null;
   }
 
   function walkJson(node, out) {
@@ -180,7 +181,7 @@
       add(url, "url");
       const host = urlHost(url);
       if (host && ipOctets(host)) { if (isPublicIp(host, options)) add(host, "ip"); }
-      else if (host && isPlausibleDomain(host)) add(host, "domain");
+      else if (host && isPlausibleDomain(host, true)) add(host, "domain");
     });
 
     let masked = haystack;
@@ -191,7 +192,7 @@
     (masked.match(EMAIL_RE) || []).forEach((m) => {
       add(m, "email", m.toLowerCase());
       const domain = m.split("@")[1];
-      if (isPlausibleDomain(domain)) add(domain, "domain");
+      if (isPlausibleDomain(domain, true)) add(domain, "domain");
     });
     (masked.match(IPV4_RE) || []).forEach((m) => { if (isPublicIp(m, options)) add(m, "ip"); });
     (masked.match(DOMAIN_RE) || []).forEach((m) => { if (isPlausibleDomain(m)) add(m, "domain"); });
@@ -604,6 +605,65 @@
     };
   }
 
+  /* A case as a STIX 2.1 bundle: backend/app/services/stix.py, line for line, down to the ids. */
+  const STIX_SPACE = "3a5940bb0397584781710f36033d07b6";
+  const STIX_HASH = { 32: "MD5", 40: "'SHA-1'", 64: "'SHA-256'", 128: "'SHA-512'" };
+  const STIX_TYPE = { critical: "malicious-activity", high: "malicious-activity", medium: "anomalous-activity", low: "anomalous-activity" };
+  async function stixId(kind, parts) {
+    const name = new TextEncoder().encode([kind].concat(parts).join("|")), bytes = new Uint8Array(16 + name.length);
+    bytes.set(STIX_SPACE.match(/../g).map((h) => parseInt(h, 16)));
+    bytes.set(name, 16);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-1", bytes)).slice(0, 16);
+    hash[6] = (hash[6] & 15) | 80; hash[8] = (hash[8] & 63) | 128;
+    const hex = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+    return kind + "--" + [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  }
+  function stixPattern(type, value) {
+    const text = Array.from(value, (c) => (c === "\\" || c === "'" ? "\\" + c : c)).join("");
+    if (type === "ip") return "[" + (value.includes(":") ? "ipv6-addr" : "ipv4-addr") + ":value = '" + text + "']";
+    const kind = { domain: "domain-name", url: "url", email: "email-addr" }[type];
+    if (kind) return "[" + kind + ":value = '" + text + "']";
+    if (type === "hash" && STIX_HASH[value.length]) return "[file:hashes." + STIX_HASH[value.length] + " = '" + text + "']";
+    return null;
+  }
+  /* theCase: { id, workspace_id, title, priority, verdict, max_score, created_at, indicators }; techniques: ids;
+     describe: the SIEM engine's, which knows a technique's name and tactics */
+  async function toStix(theCase, techniques, workspace, describe) {
+    const created = new Date(theCase.created_at).toISOString(), author = await stixId("identity", [theCase.workspace_id]), objects = new Map();
+    const has = (list) => (list && list.length ? list : undefined);
+    const add = async (kind, key, fields) => {
+      const id = await stixId(kind, [theCase.workspace_id].concat(key));
+      if (!objects.has(id)) objects.set(id, Object.assign({ type: kind, spec_version: "2.1", id: id, created_by_ref: author, created: created, modified: created }, fields));
+      return id;
+    };
+    const link = (source, relationship, target) => add("relationship", [source, relationship, target], { relationship_type: relationship, source_ref: source, target_ref: target });
+    const technique = (tid) => {
+      const t = describe(tid);
+      return add("attack-pattern", [t.id], { name: t.name, external_references: [{ source_name: "mitre-attack", external_id: t.id, url: t.url }],
+        kill_chain_phases: has(t.tactics.map((p) => ({ kill_chain_name: "mitre-attack", phase_name: p.toLowerCase().replace(/ /g, "-") }))) });
+    };
+    for (const tid of techniques) await technique(tid);
+    for (const row of theCase.indicators) {
+      const name = row.type === "cve" ? row.value.toUpperCase() : row.value;
+      if (row.type === "cve") { await add("vulnerability", [name], { name: name, external_references: [{ source_name: "cve", external_id: name }] }); continue; }
+      const matched = stixPattern(row.type, row.value);
+      if (matched === null) continue;
+      const indicator = await add("indicator", [row.type, row.value], { name: row.value, pattern: matched, pattern_type: "stix", valid_from: created,
+        indicator_types: [STIX_TYPE[row.verdict] || "unknown"], confidence: Math.max(0, Math.min(100, Math.floor((row.confidence || 0) * 100 + 0.5))),
+        description: "Verdict " + row.verdict + ", score " + row.score + " of 100.", labels: has(Array.from(new Set((row.tags || []).filter(Boolean).map((t) => String(t).slice(0, 60)))).sort()) });
+      for (const family of Array.from(new Set((row.malware_families || []).filter(Boolean).map(String))).sort()) {
+        await link(indicator, "indicates", await add("malware", [family.toLowerCase()], { name: family, is_family: true }));
+      }
+      for (const t of row.attack_techniques || []) if (t && t.id) await link(indicator, "indicates", await technique(String(t.id)));
+    }
+    const held = Array.from(objects.keys()), all = [{ type: "identity", spec_version: "2.1", id: author, created: created, modified: created, name: workspace, identity_class: "organization" }].concat(Array.from(objects.values()));
+    if (held.length) {
+      all.push({ type: "grouping", spec_version: "2.1", id: await stixId("grouping", [theCase.id]), created_by_ref: author, created: created, modified: created, name: theCase.title,
+        description: "IntelPulse case " + theCase.id + ": priority " + theCase.priority + ", verdict " + theCase.verdict + ", score " + theCase.max_score + " of 100.", context: "suspicious-activity", object_refs: held });
+    }
+    return { type: "bundle", id: await stixId("bundle", [theCase.id]), objects: all };
+  }
+
   // ------------------------------------------------------------------ graph
   const NODE_COLORS = {
     critical: "#ff4d4d", high: "#ff8c42", medium: "#ffd166",
@@ -800,7 +860,7 @@
     isPublicIp: isPublicIp, isPlausibleDomain: isPlausibleDomain,
     scoreIndicator: scoreIndicator, verdictFor: verdictFor, deriveAttackIds: deriveAttackIds,
     containmentActions: containmentActions, executiveSummary: executiveSummary,
-    toMarkdown: toMarkdown, toTicketJson: toTicketJson, buildGraph: buildGraph, briefing: briefing,
+    toMarkdown: toMarkdown, toTicketJson: toTicketJson, toStix: toStix, stixPattern: stixPattern, buildGraph: buildGraph, briefing: briefing,
     bottomLine: bottomLine, firstSteps: firstSteps, howSure: howSure, checklist: checklist,
     demoTriage: demoTriage, scoreBar: scoreBar, SEVERITY_SLA: SEVERITY_SLA, uuid: uuid,
     BANDS: BANDS, snapshotOf: snapshotOf, diffSnapshots: diffSnapshots,

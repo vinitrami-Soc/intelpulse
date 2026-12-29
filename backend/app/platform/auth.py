@@ -46,8 +46,8 @@ class Actor:
     """Who a request is, as far as the server can verify."""
 
     workspace_id: int
-    via: str             # "session", "token" or "legacy"
-    scope: str           # "full" for a session or the legacy token, else the token's scope
+    via: str             # "session" or "token"
+    scope: str           # "full" for a session, else the token's scope
     label: str           # how the audit log names this actor
     user_id: int | None = None
     username: str = ""

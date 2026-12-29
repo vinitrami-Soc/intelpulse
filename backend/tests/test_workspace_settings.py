@@ -64,13 +64,13 @@ TRIAGE = {"indicators": ["185.220.101.34"], "title": "settings"}
 
 
 # -- who sees and changes settings ---------------------------------------------------
-async def test_only_a_signed_in_admin_reads_or_changes_settings(people, client):
+async def test_only_a_signed_in_admin_reads_or_changes_settings(people):
     ada = await people.set_up()
     await people.member("bea", role="analyst")
     bea = await people.signed_in("bea")
     script = await people.token(ada, "read")
     assert (await ada.get("/api/settings")).status_code == 200
-    for caller in (bea, script, client):
+    for caller in (bea, script):
         assert (await caller.get("/api/settings")).status_code == 403
         assert (await caller.patch("/api/settings", json={"retention_days": 7})).status_code == 403
 

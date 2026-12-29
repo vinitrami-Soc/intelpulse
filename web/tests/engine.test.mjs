@@ -9,6 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -271,4 +272,19 @@ test("the report briefs first, and each address keeps its own block step", () =>
   assert.ok(markdown.includes("| INFORMATIONAL** | 20% | none answered |") || markdown.includes("**INFORMATIONAL** | 20% | none answered |"));
   const brief = E.briefing({ verdict: "critical", score: 90, indicators: indicatorsOf(c) });
   assert.equal(brief.steps[1], "Block the address at the perimeter firewall and on egress proxies: 198[.]51[.]100[.]7.");
+});
+
+test("a user name and a file name are not domains", () => {
+  assert.deepEqual(E.extract("j.okafor opened C:\\Users\\j.okafor\\index.html, core.dmp and web.config"), []);
+  const values = (text) => E.extract(text).map((i) => i.value);
+  assert.deepEqual(values("GET https://invoice-2026.zip/setup.exe"), ["invoice-2026.zip", "https://invoice-2026.zip/setup.exe"]);
+  assert.deepEqual(values("payload.zip from cdn.example.org"), ["cdn.example.org"]);
+  assert.equal(E.classify("login.evil.zip"), "domain");
+  assert.equal(E.classify("j.okafor"), null);
+});
+
+test("a case leaves the browser as the STIX bundle the server writes", async () => {
+  const { describe } = require("../assets/siem-engine.js");
+  const known = JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/stix.json", import.meta.url), "utf8"));
+  assert.deepEqual(JSON.parse(JSON.stringify(await E.toStix(known.case, known.techniques, known.workspace, describe))), known.bundle);
 });

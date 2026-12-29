@@ -47,11 +47,10 @@ async def test_another_workspaces_members_are_neither_listed_nor_reachable(team,
     assert (await bob.delete(f"/api/users/{bea_id}")).status_code == 404
 
 
-async def test_tokens_and_the_1x_token_cannot_reach_the_team(team, people, client):
+async def test_tokens_cannot_reach_the_team(team, people):
     ada, _adam, _bea = team
     script = await people.token(ada, "read")
     assert (await script.get("/api/users")).status_code == 403
-    assert (await client.get("/api/users")).status_code == 403
 
 
 # -- an admin manages members ----------------------------------------------------------

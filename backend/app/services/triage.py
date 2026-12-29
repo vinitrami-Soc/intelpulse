@@ -219,6 +219,7 @@ async def persist_case(
         source=source,
         analyst=analyst,
         verdict=outcome.verdict,
+        priority=outcome.verdict,
         max_score=outcome.score,
         indicator_count=len(outcome.verdicts),
         duration_ms=outcome.duration_ms,

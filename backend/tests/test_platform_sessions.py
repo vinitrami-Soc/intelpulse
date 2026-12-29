@@ -192,7 +192,8 @@ PUBLIC = {("GET", "/api/health"), ("GET", "/api/scoring/model"), ("GET", "/api/s
           ("POST", "/api/password/reset"), ("POST", "/api/email/confirm")}
 SAMPLE_IDS = {"{case_id}": "00000000-0000-0000-0000-000000000000", "{entry_id}": "1", "{token_id}": "1",
               "{feed}": "cisa-kev", "{cve_id}": "CVE-2024-3400", "{name}": "otx", "{user_id}": "1",
-              "{invite_id}": "1", "{alert_id}": "1", "{event_id}": "1", "{rule_id}": "win_run_key", "{search_id}": "1"}
+              "{invite_id}": "1", "{alert_id}": "1", "{event_id}": "1", "{rule_id}": "win_run_key", "{search_id}": "1",
+              "{note_id}": "1", "{notifier_id}": "1"}
 
 
 def _api_routes() -> list[tuple[str, str]]:

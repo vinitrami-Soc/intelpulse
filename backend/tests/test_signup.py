@@ -128,10 +128,6 @@ async def test_only_the_owner_reads_and_changes_the_server(owner, people):
     assert (await owner.patch("/api/server", json={"colour": "red"})).status_code == 422
 
 
-async def test_the_1x_token_cannot_change_the_server(client):
-    assert (await client.patch("/api/server", json={"signup": True})).status_code == 403
-
-
 async def test_each_sign_up_is_audited_for_its_workspace_and_for_the_owner(owner, people):
     await _open_signup(owner)
     made = (await people._client().post("/api/signup", json=ORG)).json()

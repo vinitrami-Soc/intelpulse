@@ -1,7 +1,6 @@
 """The data behind the console's views (spec 9.2), each read from the caller's workspace.
 
-Reads only: a session of any role, an API token of any scope that reads, and the
-1.x API_TOKEN (in the default organization) all reach them.
+Reads only: a session of any role and an API token of any scope that reads reach them.
 """
 from __future__ import annotations
 

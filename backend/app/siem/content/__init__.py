@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ...ioc import _FILE_SUFFIXES as FILE_SUFFIXES
+from ...tlds import SNAPSHOT
 from .. import attack
 from ..pack import builtin
 from ..parse import definitions, sources
@@ -22,6 +24,8 @@ def browser_content() -> dict[str, Any]:
             "techniques": {tid: [name, list(phases)] for tid, (name, phases) in attack.TECHNIQUES.items()},
             "revoked": attack.REVOKED,
         },
+        # which last labels make a domain, and which make a file (app/ioc.py)
+        "domains": {"tlds": " ".join(sorted(SNAPSHOT)), "files": " ".join(sorted(FILE_SUFFIXES))},
         "parsers": definitions(),
         "formats": sources(),
         "aliases": {name: list(fields) for name, fields in ALIASES.items()},

@@ -159,7 +159,8 @@ check("its alert is in the queue, and its markup is text", (await text(".split-l
 const top = (await api("/api/alerts?status=active&limit=1")).body.alerts[0];
 await view("alerts/" + top.id, "[data-case]");
 await page.click("[data-case]");
-check("an alert opens a case on the server", await reads(() => document.querySelector('.dt-acts a[href*="#/console/cases"]')) && Boolean((await api("/api/alerts/" + top.id)).body.case_id), top.title);
+check("an alert opens its case on the server", await reads(() => /console\/cases\/[\w-]+/.test(location.hash) && document.querySelector(".acts")) && Boolean((await api("/api/alerts/" + top.id)).body.case_id), top.title);
+await view("alerts/" + top.id, "[data-close]");
 await page.selectOption("[data-close]", "benign");
 await page.waitForTimeout(500);
 check("and is closed with a verdict", (await api("/api/alerts/" + top.id)).body.verdict === "benign");
@@ -189,52 +190,52 @@ check("all indicators lists each of the workspace's indicators once", listed ===
   listed + " rows vs " + indicators.length);
 check("including the one triaged above", /185\.220\.101\.34/.test(await text("#sv-ind")));
 
-await view("activity", "#sv-cases table");
-const allCases = (await api("/api/cases?limit=200")).body;
-check("Cases lists every open case", (await page.$$eval("#sv-cases tbody tr", (r) => r.length)) === allCases.length,
-  allCases.length + " cases");
+await view("activity", ".split-list .al");
+const allCases = (await api("/api/cases?limit=200&status=open")).body;
+check("Cases lists every open case", (await page.$$eval(".split-list .al", (r) => r.length)) === allCases.length, allCases.length + " cases");
 check("a hostile case title is shown as text, never run", await page.evaluate(() =>
-  window.__pwned === undefined && !document.querySelector("#sv-cases img") &&
-  document.querySelector("#sv-cases").textContent.includes('<img src=x onerror="window.__pwned=1">')));
-await page.fill("#sv-q", "perimeter");
-await page.waitForFunction(() => document.querySelectorAll("#sv-cases tbody tr").length === 1, null, { timeout: 5000 }).catch(() => {});
-check("and searching finds the case by its title", /Server suite: perimeter block/.test(await text("#sv-cases")) &&
-  (await page.$$eval("#sv-cases tbody tr", (r) => r.length)) === 1);
-const searched = await page.$eval("#sv-cases [data-hold]", (el) => el.dataset.hold);
-await page.click("#sv-cases [data-hold]");
-await page.waitForFunction(() => /Release/.test(document.querySelector("#sv-cases [data-hold]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
-check("an admin holds a case", (await api("/api/cases/" + searched)).body.held === true);
-await page.click("#sv-cases [data-hold]");
-await page.waitForFunction(() => /^Hold$/.test(document.querySelector("#sv-cases [data-hold]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
-check("and releases it", (await api("/api/cases/" + searched)).body.held === false);
-await page.click("#sv-cases [data-drop-input]");
-check("deleting an input asks twice", /Press again/.test(await text("#sv-cases [data-drop-input]")));
-await page.click("#sv-cases [data-drop-input]");
-await page.waitForFunction(() => /input deleted/.test(document.querySelector("#sv-cases")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
-const dropped = (await api("/api/cases/" + searched)).body;
+  window.__pwned === undefined && !document.querySelector("#console-body img") &&
+  document.querySelector(".split-list").textContent.includes('<img src=x onerror="window.__pwned=1">')));
+await page.fill("#cs-q", "perimeter");
+await reads(() => document.querySelectorAll(".split-list .al").length === 1);
+check("and searching finds the case by its title", /Server suite: perimeter block/.test(await text(".split-list .al")));
+const caseId = await page.$eval(".split-list .al", (el) => el.dataset.id), theCase = async () => (await api("/api/cases/" + caseId)).body;
+await view("cases/" + caseId, "[data-hold]");
+await page.click("[data-hold]");
+await reads(() => /Release/.test(document.querySelector("[data-hold]")?.textContent || ""));
+check("an admin holds a case", (await theCase()).held === true);
+await page.click("[data-hold]");
+await reads(() => /^Hold/.test(document.querySelector("[data-hold]")?.textContent || ""));
+check("and releases it", (await theCase()).held === false);
+await page.click("[data-drop-input]");
+check("deleting an input asks twice", /Press again/.test(await text("[data-drop-input]")));
+await page.click("[data-drop-input]");
+await reads(() => !document.querySelector("[data-drop-input]"));
+const dropped = await theCase();
 check("and then the input is gone, the verdict stays", dropped.input_deleted_at && dropped.raw_input === null && Boolean(dropped.verdict));
 
-await view("triage", "#sv-cases [data-status]");
-const caseId = await page.$eval("#sv-cases [data-status]", (el) => el.dataset.status);
-await page.selectOption('[data-status="' + caseId + '"]', "in_progress");
-await page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Case updated"), null, { timeout: 5000 }).catch(() => {});
+await page.fill("#cs-note", 'Asked the owner. <img src=x onerror="window.__pwned=4">');
+await page.click("#cs-new [type=submit]");
+check("a note is kept, as text", await reads(() => /Asked the owner/.test(document.querySelector(".note-text")?.textContent || "") && !document.querySelector(".acts img")) && (await theCase()).notes.length === 1);
+await page.click(".note [data-edit]");
+await page.fill(".note textarea", "Asked the owner: it was a scan.");
+await page.click(".note [type=submit]");
+check("its author changes it", await reads(() => /it was a scan/.test(document.querySelector(".note-text")?.textContent || "")) && Boolean((await theCase()).notes[0].edited_at));
+const [bundle] = await Promise.all([page.waitForEvent("download"), page.click('[data-file="stix"]')]);
+check("the case leaves as STIX", /^case-.+\.stix\.json$/.test(bundle.suggestedFilename()), bundle.suggestedFilename());
+
+await page.click('[data-state="in_progress"]');
+await reads(() => /In progress/.test(document.querySelector(".dt-line")?.textContent || ""));
 const me = (await api("/api/users")).body.find((m) => m.username === "ada");
-/* The change re-renders the queue: wait for the new row (its status select enabled, and showing the
-   new status) before the next control, or the click lands on a select that is about to go. */
-const rerendered = (id) => page.waitForFunction((id) => {
-  const select = document.querySelector('[data-status="' + id + '"]');
-  return Boolean(select) && !select.disabled && select.value === "in_progress" &&
-    !document.querySelector('[data-assign="' + id + '"]').disabled;
-}, id, { timeout: 8000 }).catch(() => {});
-await rerendered(caseId);
-await page.selectOption('[data-assign="' + caseId + '"]', String(me.id));
+await page.selectOption("[data-assign]", String(me.id));
 await page.waitForFunction(async ([id, uid]) => {
   const c = await (await fetch("/api/cases/" + id, { credentials: "same-origin" })).json();
   return c.status === "in_progress" && c.assignee && c.assignee.id === uid;
 }, [caseId, me.id], { timeout: 5000, polling: 300 }).catch(() => {});
-const worked = (await api("/api/cases/" + caseId)).body;
-check("a row's controls move the case: in progress, and taken", worked.status === "in_progress" && worked.assignee?.username === "ada",
+const worked = await theCase();
+check("the case is worked: in progress, and taken", worked.status === "in_progress" && worked.assignee?.username === "ada",
   worked.status + " / " + (worked.assignee && worked.assignee.username));
+check("and its activity says who did what", await reads(() => /ada started work/.test(document.querySelector(".acts").textContent.replace(/\s+/g, " "))), await text(".acts"));
 const update = writes.find((w) => w.path === "/api/cases/" + caseId && w.method === "PATCH");
 check("each change carried the session's CSRF token", Boolean(update && update.headers["x-csrf-token"]));
 
@@ -280,6 +281,23 @@ check("a provider key is saved, and only its last four characters come back",
   /^Set: •+wxyz$/.test(await page.getAttribute("#st-key-otx", "placeholder") || "") &&
   !(await page.evaluate((k) => document.documentElement.outerHTML.includes(k), KEY)));
 
+await page.waitForSelector("#st-channels .empty-state");
+await page.selectOption("#st-ch-kind", "webhook");
+await page.fill("#st-ch-name", "Suite <b>hook</b>");
+const HOOK = "https://127.0.0.1/hook/very-secret-path";
+await page.fill("#st-ch-url", HOOK);
+await page.fill("#st-ch-secret", "suite-signing-secret");
+await page.click("#st-channel-add [type=submit]");
+check("a channel is added, named as text, without its address", await reads(() => /Suite <b>hook<\/b>/.test(document.querySelector("#st-channels table")?.textContent || "")) &&
+  !(await page.evaluate(() => /very-secret-path|suite-signing-secret/.test(document.documentElement.outerHTML))));
+await page.click("[data-channel-test]");
+check("a test says why it did not arrive: an address inside this network", await reads(() => /did not arrive/.test(document.querySelector("#st-ch-status")?.textContent || ""), null, 20000), await text("#st-ch-status"));
+await page.selectOption('#st-channels [data-what="min_level"]', "critical");
+await reads(() => /Saved/.test(document.querySelector("#st-ch-status")?.textContent || ""));
+check("what it hears is changed in place", (await api("/api/notifiers")).body.notifiers[0].min_level === "critical");
+await page.click("[data-channel-remove]");
+check("and it is removed", await reads(() => document.querySelector("#st-channels .empty-state")) && (await api("/api/notifiers")).body.notifiers.length === 0);
+
 await view("tokens", "#tk-new");
 await page.fill("#tk-name", "siem-forwarder");
 await page.selectOption("#tk-scope", "ingest");
@@ -308,7 +326,7 @@ await page.click("#tm-add button[type=submit]");
 await page.waitForFunction(() => /Added dora/.test(document.querySelector("#tm-add-status")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
 const dora = (await api("/api/users")).body.find((m) => m.username === "dora");
 check("an admin adds a member from Team, who must choose their own password", Boolean(dora && dora.must_change_password));
-check("and Team lists them", /Dora/.test(await text("#tm-list")));
+check("and Team lists them", await reads(() => /Dora/.test(document.querySelector("#tm-list")?.textContent || "")));
 await page.selectOption("#tm-inv-role", "analyst");
 await page.click("#tm-invite button[type=submit]");
 await page.waitForSelector("#tm-inv-link", { timeout: 5000 }).catch(() => {});
@@ -430,9 +448,9 @@ await page.waitForFunction(() => location.hash.startsWith("#/console/"), null, {
 await page.waitForSelector("#c-who", { timeout: 5000 }).catch(() => {});
 check("signing up opens the console, in a workspace of one's own",
   /Ivy/.test(await text("#c-who")) && /Ivy/.test(await text("#c-workspace")), await text("#c-who") + " / " + await text("#c-workspace"));
-await view("activity", "#sv-cases .empty-state, #sv-cases table");
+await view("activity", ".split-list .empty-state, .split-list .al");
 check("and the new workspace holds none of Acme's cases",
-  (await page.$$eval("#sv-cases tbody tr", (rows) => rows.length)) === 0 && Boolean(await page.$("#sv-cases .empty-state")));
+  (await page.$$eval(".split-list .al", (rows) => rows.length)) === 0 && Boolean(await page.$(".split-list .empty-state")));
 
 // ——————————————————————————————————————— 5c. an invitation, opened by the person it was made for
 await page.click("#c-signout");

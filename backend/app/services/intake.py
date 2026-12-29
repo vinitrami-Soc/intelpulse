@@ -17,7 +17,7 @@ from ..platform.box import server_box
 from ..platform.errors import ApiError
 from ..reporting import ticket_level
 from ..schemas import AlertIn, AlertOut
-from . import case_inputs, workflow
+from . import case_inputs, notify, workflow
 from . import workspace_settings as ws_settings
 from .reports import case_markdown
 from .tickets import TicketError, create_ticket
@@ -95,6 +95,7 @@ async def open_case(session: AsyncSession, actor: Actor, alert: AlertIn, *, orig
         source=origin,
         actor=actor.label,
     )
+    case.priority = ticket_level(case.verdict, stored)
     session.add(PushedAlert(case_id=case.id, workspace_id=actor.workspace_id, source=alert.source,
                             alert_id=alert.alert_id, severity=alert.severity, payload=stored))
     try:
@@ -111,6 +112,8 @@ async def open_case(session: AsyncSession, actor: Actor, alert: AlertIn, *, orig
         detail={"source": alert.source, "alert_id": alert.alert_id, "severity": alert.severity,
                 "indicator_count": len(outcome.verdicts)},
     )
+
+    await notify.case_opened(session, case)
 
     ticket = ticket_error = None
     if alert.ticket:

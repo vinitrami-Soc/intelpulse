@@ -42,10 +42,6 @@ class Settings(BaseSettings):
         "http://localhost:8123,http://127.0.0.1:8123,"
         "https://vinitrami-soc.github.io"
     )
-    # The shared token of IntelPulse 1.x, deprecated: still accepted as
-    # "Authorization: Bearer <token>" for the endpoints 1.x had, inside the
-    # default organization. Create scoped API tokens instead; it goes in v3.
-    api_token: str | None = None
     # Session cookies are Secure. Browsers accept them over plain HTTP on
     # localhost; set false only to test on another plain-HTTP address.
     cookie_secure: bool = True

@@ -145,6 +145,9 @@ class Case(Base):
     input_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # an admin's hold keeps tier 1 past the retention days (spec 6.5)
     held: Mapped[bool] = mapped_column(Boolean, default=False)
+    # how soon it needs someone: the verdict of its indicators, or the severity of what opened it when
+    # that is higher. An alert nobody's feed has heard of is no less urgent for it.
+    priority: Mapped[str] = mapped_column(String(20), default="informational")
 
     indicators: Mapped[list[IndicatorResult]] = relationship(
         back_populates="case", cascade="all, delete-orphan", lazy="selectin"
@@ -505,3 +508,51 @@ class LogUsage(Base):
     day: Mapped[int] = mapped_column(Integer, primary_key=True)           # days since 1970
     events: Mapped[int] = mapped_column(BigInteger, default=0)
     bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class CaseNote(Base):
+    """What someone wrote on a case. Sealed, as the case's input is."""
+
+    __tablename__ = "case_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_case_notes_author_id"), nullable=True)
+    sealed: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Notifier(Base):
+    """Where a workspace wants to be told: a Slack, Teams or Discord channel, a webhook, or email."""
+
+    __tablename__ = "notifiers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))            # slack|teams|discord|webhook|email
+    name: Mapped[str] = mapped_column(String(120))
+    sealed: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)     # its address: whoever has it can post there
+    min_level: Mapped[str] = mapped_column(String(16), default="high")
+    cases: Mapped[bool] = mapped_column(Boolean, default=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Notice(Base):
+    """One message to send, kept until it is sent or given up on, so a restart loses none."""
+
+    __tablename__ = "notices"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    notifier_id: Mapped[int] = mapped_column(ForeignKey("notifiers.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    about: Mapped[dict] = mapped_column(Json)                # {"alerts": [ids]} or {"case": id}
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    due_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)    # None: sent, or given up
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    sent_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

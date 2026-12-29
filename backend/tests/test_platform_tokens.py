@@ -27,7 +27,7 @@ async def test_a_token_is_shown_once_and_stored_only_as_a_hash(people):
     assert made["token"] not in row.token_hash and len(row.token_hash) == 64
 
 
-async def test_only_a_signed_in_admin_manages_tokens(people, client):
+async def test_only_a_signed_in_admin_manages_tokens(people):
     owner = await people.set_up()
     await people.member("bea", role="analyst")
     bea = await people.signed_in("bea")
@@ -35,8 +35,7 @@ async def test_only_a_signed_in_admin_manages_tokens(people, client):
     body = {"name": "x", "scope": "read"}
     assert (await bea.post("/api/tokens", json=body)).status_code == 403
     assert (await script.post("/api/tokens", json=body)).status_code == 403
-    assert (await client.post("/api/tokens", json=body)).status_code == 403  # the 1.x API_TOKEN
-    assert (await client.get("/api/tokens")).status_code == 403
+    assert (await script.get("/api/tokens")).status_code == 403
 
 
 async def test_a_read_token_reads_and_nothing_else(people):

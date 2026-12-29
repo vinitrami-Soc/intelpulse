@@ -73,6 +73,20 @@
   const initials = (p) => text(p.display_name || p.username).split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const lookbehind = (hours) => (hours % 24 ? hours + " h" : hours === 24 ? "24 h" : hours / 24 + " days");
 
+  /* A pane draws itself again while someone is in it. Whoever was on a control stays on it: the one
+     that means the same is found in what replaced it. */
+  function paint(box, html) {
+    const el = document.activeElement;
+    let same = "";
+    if (el && el !== box && box.contains(el)) {
+      const near = el.closest("[data-ev], li[data-id]"), named = (node, names) => names.filter((n) => node.hasAttribute(n)).map((n) => "[" + n + '="' + CSS.escape(node.getAttribute(n)) + '"]').join("");
+      same = (near && near !== el && box.contains(near) ? named(near, ["data-ev", "data-id"]) + " " : "") + el.localName + named(el, ["id", "href"].concat(el.localName === "input" ? "value" : [], Object.keys(el.dataset).map((k) => "data-" + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()))));
+    }
+    box.innerHTML = html;
+    const again = same && box.querySelector(same);
+    if (again) again.focus({ preventScroll: true });
+  }
+
   /* ═════════════════════════════════════════════ charts ═══
      Columns over time. One axis, 2px gaps, the value in a tooltip for the pointer and for the arrow
      keys, and the same numbers as a table under it. */
@@ -92,6 +106,7 @@
     const shift = new Date(from).getTimezoneOffset() * MINUTE, ticks = [];
     for (let t = Math.ceil((from - shift) / every) * every + shift; t < o.to; t += every) ticks.push(t);
     const where = (t) => (((t - from) / (count * o.step)) * 100).toFixed(2) + "%";
+    const old = $(".ch-plot", host), reading = old && old === document.activeElement ? Number(old.dataset.at) : null, tabled = Boolean($(".ch-table[open]", host));
     host.innerHTML =
       '<div class="ch" style="--ch-h:' + (o.height || 132) + 'px">' +
         '<div class="ch-y" aria-hidden="true"><span>' + compact(max) + "</span><span>" + compact(max / 2) + "</span><span>0</span></div>" +
@@ -115,6 +130,7 @@
       if (now < 0) { tip.hidden = true; return; }
       cols[now].classList.add("on");
       const row = rows[now];
+      plot.dataset.at = row.t;
       tip.innerHTML = "<b>" + esc(at(row.t)) + " to " + esc(clock(row.t + o.step)) + "</b>" + o.keys.filter((key) => whole(row.n[key.k])).map((key) =>
         '<span><i class="' + key.cls + '"></i>' + esc(key.label) + "<em>" + number(row.n[key.k]) + "</em></span>").join("") + (total(row) ? "" : "<span>Nothing</span>");
       tip.hidden = false;
@@ -130,6 +146,8 @@
       if (move) { event.preventDefault(); show(now < 0 ? (move > 0 ? 0 : rows.length - 1) : Math.max(0, now + move)); }
       if (event.key === "Enter" && o.onPick && now >= 0) o.onPick(rows[now].t, rows[now].t + o.step);
     });
+    if (tabled) $(".ch-table", host).open = true;
+    if (reading !== null) { plot.focus({ preventScroll: true }); if (reading) show(rows.findIndex((r) => r.t === reading)); }
     if (o.onPick) {
       plot.classList.add("pick");
       plot.addEventListener("click", (event) => { const row = rows[under(event)]; if (row) o.onPick(row.t, row.t + o.step); });
@@ -236,16 +254,16 @@
           label: plural(o.alerts, "new alert") + " in " + lookbehind(o.hours) });
         columns($("#ov-events", root), { from: o.from, to: o.to, step: o.step, rows: volumeRows(o.volume), keys: VOLUME_KEYS, height: 96,
           label: plural(o.events, "event") + " in " + lookbehind(o.hours), onPick: (a, b) => ctx.go(place("search", [], { from: a, to: b })) });
-        $("#ov-risk", root).innerHTML = objects(o.entities).length ? '<ol class="risk">' + objects(o.entities).slice(0, 7).map((e) =>
+        paint($("#ov-risk", root), objects(o.entities).length ? '<ol class="risk">' + objects(o.entities).slice(0, 7).map((e) =>
           "<li>" + entity(e.kind, e.name) + "<b>" + whole(e.risk) + "</b>" + meter(e.risk, "Risk " + whole(e.risk) + " of 100") +
           "<small>" + plural(e.alerts, "alert") + ", " + (whole(e.open) ? number(e.open) + " open" : "all closed") + " · " + esc(ago(e.last)) + "</small></li>").join("") + "</ol>"
-          : emptyState("Nothing at risk", "Hosts, people and addresses appear here once an alert names them.");
-        $("#ov-chain", root).innerHTML = chain(o.techniques);
-        $("#ov-queue", root).innerHTML = objects(queue.alerts).length ? '<ul class="al-list across">' + objects(queue.alerts).map((a) => alertRow(a, { plain: true })).join("") + "</ul>"
-          : emptyState("Nothing waiting", "Every alert has been closed.");
-        $("#ov-rules", root).innerHTML = objects(o.rules).length ? '<ul class="tally">' + objects(o.rules).map((r) => { const most = Math.max(...o.rules.map((x) => whole(x.alerts)));
+          : emptyState("Nothing at risk", "Hosts, people and addresses appear here once an alert names them."));
+        paint($("#ov-chain", root), chain(o.techniques));
+        paint($("#ov-queue", root), objects(queue.alerts).length ? '<ul class="al-list across">' + objects(queue.alerts).map((a) => alertRow(a, { plain: true })).join("") + "</ul>"
+          : emptyState("Nothing waiting", "Every alert has been closed."));
+        paint($("#ov-rules", root), objects(o.rules).length ? '<ul class="tally">' + objects(o.rules).map((r) => { const most = Math.max(...o.rules.map((x) => whole(x.alerts)));
           return '<li><a href="' + esc(place("detections", [r.rule_id])) + '">' + esc(r.title) + "</a>" + badge(r.level) + '<b class="mono">' + number(r.alerts) + '</b><span class="tally-bar"><i class="lv-' + esc(r.level) + '" style="width:' + Math.round((whole(r.alerts) / most) * 100) + '%"></i></span></li>'; }).join("") + "</ul>"
-          : emptyState("No rule fired", "Nothing in this window matched a detection.");
+          : emptyState("No rule fired", "Nothing in this window matched a detection."));
       }
       async function load() {
         if (busy) return;
@@ -351,9 +369,9 @@
       function drawRows() {
         const box = $("#sp-rows", root), at = box.scrollTop;
         box.removeAttribute("aria-busy");
-        box.innerHTML = rows.length ? '<ul class="al-list">' + rows.map((a) => alertRow(a, { query: keep(), current: a.id === currentId, picked: picked.has(a.id) })).join("") + "</ul>" +
+        paint(box, rows.length ? '<ul class="al-list">' + rows.map((a) => alertRow(a, { query: keep(), current: a.id === currentId, picked: picked.has(a.id) })).join("") + "</ul>" +
           (total > rows.length ? '<button type="button" class="btn btn-light btn-sm more" data-more>Show more of ' + number(total) + "</button>" : "")
-          : emptyState("No alerts here", filters().q || filters().level || filters().rule ? "Nothing matches these filters." : "Nothing is waiting. New alerts appear by themselves.");
+          : emptyState("No alerts here", filters().q || filters().level || filters().rule ? "Nothing matches these filters." : "Nothing is waiting. New alerts appear by themselves."));
         box.scrollTop = at;
         drawBulk();
       }
@@ -396,7 +414,7 @@
           const kept = box.dataset.id === String(id) ? box.scrollTop : 0;
           const opened = box.dataset.id === String(id) ? $$(".ev[open]", box).map((d) => d.dataset.ev) : [];
           box.dataset.id = id;
-          box.innerHTML = detail(a, opened);
+          paint(box, detail(a, opened));
           box.scrollTop = kept;
           if (!silent && !ctx.wide()) box.focus({ preventScroll: true });      /* the list is gone from view: a reader starts here */
         } catch (error) {
@@ -407,7 +425,7 @@
 
       function detail(a, opened) {
         const rule = a.rule || {}, others = objects(a.related), story = others.concat([a]).sort((x, y) => x.first - y.first || x.id - y.id);
-        const lasted = a.last - a.first;
+        const lasted = a.last - a.first, joins = others.find((s) => s.case_id && active(s));
         return back("alerts", "Alerts", keep()) +
           '<header class="dt-head"><div class="dt-line">' + badge(a.level) + '<span class="st ' + esc(a.status) + '">' + esc(statusText(a)) + "</span>" + (a.sample ? '<span class="st">sample data</span>' : "") + '<span class="mono dt-id">#' + whole(a.id) + "</span></div>" +
             "<h4>" + esc(a.title) + "</h4>" +
@@ -416,7 +434,8 @@
             '<div class="dt-acts">' + (a.status === "open" ? '<button type="button" class="btn btn-dark btn-sm" data-do="acknowledged">Acknowledge</button>' : "") +
               (a.status === "closed" ? '<button type="button" class="btn btn-light btn-sm" data-do="open">Reopen</button>' : closer("Close as", "data-close")) +
               '<select class="wb-field sv-select" data-assign aria-label="Assignee"><option value="">Nobody</option>' + members.map((m) => '<option value="' + whole(m.id) + '"' + (a.assignee && a.assignee.id === m.id ? " selected" : "") + ">" + esc(m.display_name || m.username) + "</option>").join("") + "</select>" +
-              (a.case_id ? '<a class="btn btn-light btn-sm" href="' + esc(place("cases", [], { q: a.title })) + '">Its case</a>' : '<button type="button" class="btn btn-light btn-sm" data-case>Open a case</button>') + "</div>" +
+              (a.case_id ? '<a class="btn btn-light btn-sm" href="' + esc(place("cases", [a.case_id])) + '">Its case</a>' : '<button type="button" class="btn btn-light btn-sm" data-case>Open a case</button>' +
+                (joins ? '<button type="button" class="btn btn-light btn-sm" data-case="' + esc(joins.case_id) + '" title="' + esc("The case of “" + joins.title + "”") + '">Add to the related case</button>' : "")) + "</div>" +
             '<p class="wb-hint" id="dt-note" role="status"></p></header>' +
           '<section class="dt-sec"><h5>Involved</h5><div class="ents">' + objects(a.entities).map((e) => entity(e.kind, e.name)).join("") + (objects(a.entities).length ? "" : '<span class="wb-hint">' + esc(groupText(a.group)) + "</span>") + "</div></section>" +
           (list(rule.respond).length ? '<section class="dt-sec"><h5>What to do</h5><ol class="steps">' + list(rule.respond).map((step) => "<li>" + esc(step) + "</li>").join("") + "</ol></section>" : "") +
@@ -463,7 +482,7 @@
         else if ((el = on("[data-do]"))) change([currentId], { status: el.dataset.do }, el.dataset.do === "open" ? "Reopened" : "Acknowledged");
         else if ((el = on("[data-case]"))) {
           el.disabled = true;
-          try { const made = await send(view, "POST", "/api/alerts/" + currentId + "/case"); if (!view.alive) return; ctx.toast("Case opened: " + made.verdict); loadList(); loadDetail(currentId, true); }
+          try { const made = await send(view, "POST", "/api/alerts/" + currentId + "/case", { case_id: el.dataset.case }); if (!view.alive) return; ctx.toast(el.dataset.case ? "Added to the case" : "Case opened"); ctx.go(place("cases", [made.case_id])); }
           catch (error) { if (!quiet(view, error)) { el.disabled = false; $("#dt-note", root).textContent = "No case was opened: " + error.message; } }
         } else pivot(event, ctx);
       });
@@ -877,8 +896,8 @@
         $$("[data-kind]", root).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === kind())));
         const box = $("#sp-rows", root);
         box.removeAttribute("aria-busy");
-        box.innerHTML = rows.length ? '<ul class="al-list en">' + rows.map((e) => '<li class="al"><a href="' + esc(place("entities", [e.kind, e.name], { kind: kind() })) + '"' + (same(e) ? ' aria-current="true"' : "") + '><span class="en-ic">' + icon(KIND_ICON[e.kind]) + "</span><b>" + esc(e.name) + '</b><span class="en-risk">' + whole(e.risk) + "</span>" + meter(e.risk, "Risk " + whole(e.risk) + " of 100") +
-          '<span class="al-meta">' + plural(e.alerts, "alert") + ", " + (whole(e.open) ? number(e.open) + " open" : "all closed") + " · " + agoTag(e.last) + "</span></a></li>").join("") + "</ul>" : emptyState("Nothing to show", $("#en-q", root).value ? "No name matches." : "No alert has named anything in seven days.");
+        paint(box, rows.length ? '<ul class="al-list en">' + rows.map((e) => '<li class="al"><a href="' + esc(place("entities", [e.kind, e.name], { kind: kind() })) + '"' + (same(e) ? ' aria-current="true"' : "") + '><span class="en-ic">' + icon(KIND_ICON[e.kind]) + "</span><b>" + esc(e.name) + '</b><span class="en-risk">' + whole(e.risk) + "</span>" + meter(e.risk, "Risk " + whole(e.risk) + " of 100") +
+          '<span class="al-meta">' + plural(e.alerts, "alert") + ", " + (whole(e.open) ? number(e.open) + " open" : "all closed") + " · " + agoTag(e.last) + "</span></a></li>").join("") + "</ul>" : emptyState("Nothing to show", $("#en-q", root).value ? "No name matches." : "No alert has named anything in seven days."));
       }
       async function loadList() {
         const p = new URLSearchParams({ limit: "200" });
@@ -901,7 +920,7 @@
         try {
           const e = await get(view, "/api/entity?" + new URLSearchParams({ kind: next[0], name: next[1] }));
           if (!view.alive || current !== next) return;
-          box.innerHTML = detail(e);
+          paint(box, detail(e));
           if (changed) box.scrollTop = 0;
           if (whole(e.events)) columns($("#en-chart", root), { from: Date.now() - 7 * DAY, to: Date.now(), step: e.step, rows: volumeRows(e.histogram), keys: VOLUME_KEYS, height: 72, label: plural(e.events, "event") + " in seven days",
             onPick: (a, b) => ctx.go(searchFor(query(e), { from: a, to: b })) });
@@ -1029,5 +1048,5 @@
   const hours = () => (window.IntelPulseShell ? window.IntelPulseShell.hours() : 24);
 
   window.IntelPulseSiemPanes = { dashboard: overview, alerts, search, detections, entities, "logs": logSources };
-  window.IntelPulseSiemKit = { place, searchFor, entity, badge, ago, agoTag, at, span, number, plural, icon, columns, bars, KIND, KIND_ICON, LEVELS };
+  window.IntelPulseSiemKit = { SPLIT, back, paint, place, searchFor, entity, badge, ago, agoTag, at, time, span, number, plural, icon, initials, columns, bars, send, statusText, refresh, KIND, KIND_ICON, LEVELS, VERDICTS };
 })();

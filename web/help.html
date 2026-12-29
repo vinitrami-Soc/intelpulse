@@ -86,17 +86,20 @@
 <h2>Working a case</h2>
 <ul>
   <li>Open one from an <strong>alert</strong>, or by triaging something in the workbench.</li>
-  <li><strong>Cases</strong> lists them, open ones first, with search and filters. Assign one, move it to
-    <em>in progress</em>, and close it with a reason.</li>
-  <li>The ticket downloads as Markdown or JSON, or goes to Jira or ServiceNow once an admin has set them up.</li>
+  <li><strong>Cases</strong> lists them, the most urgent first. Start work on one, give it to someone, write down what
+    you find, and close it with a reason. Its alerts close with it.</li>
+  <li>When an alert belongs to a story someone is already working on, <strong>Add to the related case</strong> puts it
+    there.</li>
+  <li>The report downloads as Markdown, and the case as STIX 2.1 for a threat-intelligence platform. The report can
+    also be raised in Jira or ServiceNow, once an admin has set them up.</li>
   <li>An admin can <strong>hold</strong> a case to keep its input past the retention period, and delete a case
     completely. The analyst who made a case can delete its input sooner.</li>
 </ul>
 
 <h2>For admins</h2>
 <ul>
-  <li><strong>Settings:</strong> which providers are on and their keys, Jira and ServiceNow, the retention period, and
-    the allow and block lists.</li>
+  <li><strong>Settings:</strong> which providers are on and their keys, Jira and ServiceNow, who is told about new alerts
+    and cases (Slack, Teams, Discord, a webhook or email), the retention periods, and the allow and block lists.</li>
   <li><strong>Team:</strong> members and their roles, invitations, and setting a member's password.</li>
   <li><strong>API tokens:</strong> a token can <em>read</em>, <em>triage</em>, or <em>ingest</em> (push alerts only).
     It is shown once, when it is made.</li>

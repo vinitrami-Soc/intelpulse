@@ -119,3 +119,22 @@ async def test_migrating_does_not_delete_what_points_at_a_rebuilt_table(tmp_path
     await migrate(f"sqlite+aiosqlite:///{tmp_path / 'migrate.db'}")
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT count(*) FROM indicator_results").scalar_one() == 1
+
+
+def test_a_case_from_before_3_0_gets_the_priority_it_would_have_had(tmp_path):
+    """0011: the verdict, or the severity of the alert that was pushed when that is higher."""
+    engine = _engine(tmp_path)
+    expected = {"typed": ("medium", None, "medium"), "raised": ("informational", "critical", "critical"),
+                "kept": ("critical", "low", "critical"), "same": ("high", "high", "high"), "by-one": ("low", "medium", "medium")}
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0010")
+        tables = sa.MetaData()
+        cases, pushed = (sa.Table(name, tables, autoload_with=conn) for name in ("cases", "pushed_alerts"))
+        now = datetime(2026, 11, 5, tzinfo=UTC)
+        for case_id, (verdict, severity, _) in expected.items():
+            conn.execute(cases.insert().values(id=case_id, workspace_id=1, title=case_id, source="paste", verdict=verdict, max_score=1, indicator_count=1,
+                                               duration_ms=1, created_at=now, status="new", held=False))
+            if severity:
+                conn.execute(pushed.insert().values(case_id=case_id, workspace_id=1, source="edr", alert_id=case_id, severity=severity, payload={}, received_at=now))
+        _upgrade(conn)
+        assert dict(conn.exec_driver_sql("SELECT id, priority FROM cases").all()) == {k: v[2] for k, v in expected.items()}

@@ -26,6 +26,7 @@ from ..siem.pack import SOURCE_QUIET
 from ..siem.parse import parse
 from ..siem.query import fold
 from ..siem.sql import COLUMNS, SIZES, as_number, folded
+from . import notify
 from .detections import now_ms, ruleset
 
 MAX_BATCH = 10_000
@@ -339,6 +340,8 @@ async def take_in(workspace_id: int, records: Sequence[Record | Sent], *, sender
             for row, new_id in zip(some, ids, strict=True):
                 row.id = new_id
         opened = await _raise(db, workspace_id, rules, rows, sample=sample)
+        if not sample:
+            await notify.alerts_opened(db, workspace_id, opened)
         await _count(db, workspace_id, sender[:120], rows, received)
         datasets: dict[str, int] = defaultdict(int)
         for row in rows:
@@ -364,9 +367,12 @@ async def raise_quiet_sources(now: int | None = None) -> int:
                 Alert.workspace_id == source.workspace_id, Alert.rule_id == rule["id"], Alert.key == _hashed(key_of(group)),
                 Alert.first == source.last_seen))).first()
             if rule["enabled"] and earlier is None:
-                db.add(Alert(workspace_id=source.workspace_id, rule_id=rule["id"], title=rule["title"], level=rule["level"],
+                alert = Alert(workspace_id=source.workspace_id, rule_id=rule["id"], title=rule["title"], level=rule["level"],
                              techniques=rule["techniques"], key=_hashed(key_of(group)), group=group, first=source.last_seen,
-                             last=now, count=1, event_ids=[], created_at=now))
+                             last=now, count=1, event_ids=[], created_at=now)
+                db.add(alert)
+                await db.flush()
+                await notify.alerts_opened(db, source.workspace_id, [alert.id])
                 made += 1
     return made
 

@@ -34,7 +34,7 @@ test-ui: ## browser security + UX tests (needs playwright; serve web/ on :8123 f
 test-server: ## the console against a real, new server on SQLite (needs playwright)
 	@rm -f /tmp/intelpulse-server-spec.db
 	@cd backend && export ENCRYPTION_KEY="$$(python3 -c 'import base64,os;print(base64.b64encode(os.urandom(32)).decode())')" \
-	  DATABASE_URL=sqlite+aiosqlite:////tmp/intelpulse-server-spec.db API_TOKEN= && \
+	  DATABASE_URL=sqlite+aiosqlite:////tmp/intelpulse-server-spec.db && \
 	  { .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8124 > /tmp/intelpulse-server-spec.log 2>&1 & echo $$! > /tmp/intelpulse-server-spec.pid; } && \
 	  for i in $$(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8124/api/health && break; sleep 1; done && \
 	  code="$$(.venv/bin/python -m app.cli setup-code | tail -1)" && cd .. && \

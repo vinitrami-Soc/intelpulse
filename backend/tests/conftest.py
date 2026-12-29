@@ -16,10 +16,6 @@ os.environ.pop("REDIS_URL", None)
 # A fixed test key (32 bytes, base64): the server refuses to start without one.
 os.environ["ENCRYPTION_KEY"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 os.environ.pop("ENCRYPTION_KEY_FILE", None)
-# The 1.x token, so the tests written before accounts keep calling the API as they did:
-# the `client` fixture sends it. Tests of sessions and API tokens use `browser`, which sends nothing.
-LEGACY_TOKEN = "legacy-token-for-tests"
-os.environ["API_TOKEN"] = LEGACY_TOKEN
 # httpx keeps Secure cookies to itself over http://; browsers would send them on localhost.
 os.environ["COOKIE_SECURE"] = "false"
 for key in ("ABUSEIPDB_API_KEY", "OTX_API_KEY", "GREYNOISE_API_KEY", "ABUSECH_AUTH_KEY"):
@@ -34,11 +30,11 @@ from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app.db import alembic_config, engine, init_db, session_scope  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, AuditHead, Base, Workspace  # noqa: E402
+from app.models import DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, AuditHead, Base, User, Workspace  # noqa: E402
 from app.platform import accounts, auth  # noqa: E402
 from app.platform.audit import GENESIS  # noqa: E402
 from app.platform.box import server_box  # noqa: E402
-from app.platform.deps import login_throttle  # noqa: E402
+from app.platform.deps import SESSION_COOKIE, login_throttle  # noqa: E402
 from app.security import limiter  # noqa: E402
 
 
@@ -100,13 +96,20 @@ async def clean_db():
 
 @pytest_asyncio.fixture
 async def client(clean_db):
-    """The API as a 1.x script calls it: with the API_TOKEN, in the default organization."""
+    """The API as the owner of the default organization, signed in. Tests of signing in itself, and of
+    API tokens, use `browser`, which sends nothing."""
     await init_db()
     login_throttle.clear()
     limiter._hits.clear()
-    transport = ASGITransport(app=app)
-    headers = {"Authorization": f"Bearer {LEGACY_TOKEN}"}
-    async with AsyncClient(transport=transport, base_url="http://test", headers=headers) as async_client:
+    async with session_scope() as db:
+        # no password anyone knows: hashing one for every test would take longer than the tests
+        user = User(workspace_id=DEFAULT_WORKSPACE_ID, username="tester", display_name="Tester", password_hash="!", role="admin", owner=True)
+        db.add(user)
+        await db.flush()
+        cookie, session = await auth.open_session(db, user)
+        csrf = session.csrf_token
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers={"X-CSRF-Token": csrf},
+                           cookies={SESSION_COOKIE: cookie}) as async_client:
         yield async_client
 
 
