@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy · IntelPulse</title>
-<meta name="description" content="What an IntelPulse server keeps and for how long: accounts, sealed alert text deleted after the workspace's retention period, the audit log, and the indicators sent to the providers a workspace turned on.">
+<meta name="description" content="What an IntelPulse server keeps and for how long: accounts, log events and sealed case evidence deleted after the workspace's retention days, the audit log, and what is sent to providers and channels.">
 <meta name="theme-color" content="#f6f7f9">
 <!-- A plain document: no script but assets/pages.js (the visitor's theme), nothing fetched. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="Privacy · IntelPulse">
-<meta property="og:description" content="What an IntelPulse server keeps and for how long: accounts, sealed alert text deleted after the workspace's retention period, the audit log, and the indicators sent to the providers a workspace turned on.">
+<meta property="og:description" content="What an IntelPulse server keeps and for how long: accounts, log events and sealed case evidence deleted after the workspace's retention days, the audit log, and what is sent to providers and channels.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23fe5729'/><path d='M14 52h16l8-22 12 44 9-30 7 8h20' fill='none' stroke='white' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="preload" href="assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css">
@@ -50,30 +50,42 @@
     requests from other sites, and ends after 8 hours without use or 7 days at most. Signing out ends it.</li>
 </ul>
 
-<h2>Your cases</h2>
+<h2>Your logs and cases</h2>
 <div class="table-wrap">
 <table class="doc-table">
   <thead><tr><th scope="col">What</th><th scope="col">How it is kept</th><th scope="col">For how long</th></tr></thead>
   <tbody>
+    <tr><td data-label="What">The log events sent to the workspace, with the line as it arrived</td>
+      <td data-label="How it is kept">In the workspace's database, readable by its members. They are not sealed, because a search has to
+        read them: encrypt the server's disk</td>
+      <td data-label="For how long">The workspace's retention for events, 30 days unless an admin sets 1 to 365. An admin can delete them all
+        sooner</td></tr>
+    <tr><td data-label="What">Alerts: the rule, the host, person or address it names, how often and when, who worked on it</td>
+      <td data-label="How it is kept">In the workspace's database, seen only by its members</td>
+      <td data-label="For how long">Kept, without the events once those are deleted</td></tr>
     <tr><td data-label="What">What a case was made from: the paste, the uploaded file's text, a pushed alert's description and evidence</td>
       <td data-label="How it is kept">Sealed with AES-256-GCM under the server's key; read by the analyst who made the case and the workspace's
         admins (a pushed alert's text by the whole team)</td>
       <td data-label="For how long">The workspace's retention period, 30 days unless an admin sets 1 to 365. An admin can hold a case to keep
         it longer, and the analyst or an admin can delete it sooner</td></tr>
+    <tr><td data-label="What">Notes on a case</td>
+      <td data-label="How it is kept">Sealed with AES-256-GCM; read by the workspace's members, changed only by whoever wrote them</td>
+      <td data-label="For how long">Until their writer or an admin deletes them, or the case is deleted</td></tr>
     <tr><td data-label="What">The verdict, the indicators, what each source answered, the case's status, assignee and ticket</td>
       <td data-label="How it is kept">In the workspace's database, seen only by its members</td>
       <td data-label="For how long">Until an admin deletes the case</td></tr>
     <tr><td data-label="What">The audit log: who did what, and when</td>
       <td data-label="How it is kept">Hash-chained, so an edited or removed record shows</td>
       <td data-label="For how long">Kept. When a case is deleted, the log keeps its ID and a fingerprint (SHA-256) of its input, not the input</td></tr>
-    <tr><td data-label="What">Provider keys and tracker credentials</td>
-      <td data-label="How it is kept">Sealed with AES-256-GCM; the console shows only their last four characters</td>
+    <tr><td data-label="What">Provider keys, tracker credentials, and the addresses of Slack, Teams, Discord and webhook channels</td>
+      <td data-label="How it is kept">Sealed with AES-256-GCM; the console shows only a key's last four characters, or a channel's host</td>
       <td data-label="For how long">Until an admin removes them</td></tr>
   </tbody>
 </table>
 </div>
-<p>No workspace can read another's cases, settings or audit records, and the server's owner does not see a
-  workspace's cases from the Server pane.</p>
+<p>No workspace can read another's logs, cases, settings or audit records, and the server's owner sees only counts of
+  them in the Server pane. Logs name people. Whoever sends them here should be allowed to, and should tell those
+  people where the law asks for it.</p>
 
 <h2>What leaves the server</h2>
 <ul>
@@ -84,8 +96,11 @@
     The offline feeds are looked up on the server and send nothing.</li>
   <li><strong>A ticket, to the tracker an admin set up.</strong> Filing a ticket sends it to that workspace's Jira or
     ServiceNow.</li>
-  <li><strong>Email, if the server sends any.</strong> An address confirmation or a reset link, through the mail server
-    its owner configured.</li>
+  <li><strong>A message, to the channels an admin set up.</strong> A new alert sends its title, level and the host, person
+    or address it is about to that Slack, Teams, Discord, webhook or email; a new case sends its title, verdict and
+    score. The log lines are not in them.</li>
+  <li><strong>Email, if the server sends any.</strong> An address confirmation, a reset link or one of those messages,
+    through the mail server its owner configured.</li>
 </ul>
 <p>The pages load nothing from another site: no analytics, no advertising, no fonts or scripts from a third party.</p>
 
@@ -98,7 +113,7 @@
   public demo keeps its own sample triages and allow and block lists in this browser's storage, and what you paste
   into it never leaves the browser.</p>
 
-<p class="doc-meta">This page describes IntelPulse 2.0. The details are in the project's
+<p class="doc-meta">This page describes IntelPulse 3.0. The details are in the project's
   <a href="https://github.com/vinitrami-Soc/intelpulse/blob/main/docs/SECURITY.md" target="_blank" rel="noopener noreferrer">security notes<span class="sr-only"> (opens GitHub in a new tab)</span></a>.</p>
 </article>
 </main>

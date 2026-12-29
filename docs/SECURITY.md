@@ -1,9 +1,10 @@
 # Security posture
 
-A triage workbench is an unusual target: the data it holds is threat
-intelligence, which is public by design. The things worth protecting are the
-SOC's API quota, the box it runs on, the analyst's browser, and the internal
-network the backend can see. Every control below exists for one of those four.
+A SIEM holds what an attacker would most like to read: who works where, which
+machines exist, and what the defenders have noticed. It also reads text that
+attackers write. The things worth protecting are the logs and cases, the box
+it runs on, the analyst's browser, the internal network the backend can see,
+and the workspace's API quota. Every control below exists for one of those.
 
 Each control names the test that proves it works: `backend/tests/test_security.py`
 and `backend/tests/test_security_audit.py` for the service; `web/tests/ui.spec.mjs`,
@@ -21,7 +22,8 @@ produced the second file of each pair, with its evidence, is in
 | Anyone who can send a request to the API | sign-in, setup, and every endpoint with a guessed or stolen credential | burn API quota, exhaust CPU/memory, use the backend as a scanner, guess a password |
 | A member of one workspace | the API, with their own session or token | read or change another workspace's cases, lists or tokens; act beyond their role |
 | Any web page the analyst has open | the API on `localhost`, through the analyst's browser | allowlist an attacker's address, delete cases, plant a case |
-| Whoever wrote the log an analyst pastes | the ingest field, therefore the DOM and the ticket | script execution in the analyst's browser, a forged section in a ticket, a regex that never finishes |
+| Whoever can make a machine write a log line | the event store, the console, tickets, exports and chat messages | script in the analyst's browser, a forged section in a ticket, a formula in a spreadsheet, a mention or a link in a channel, a regex that never finishes |
+| Someone with a sender's `ingest` token | the intake of one workspace | bury an attack in noise, spend the day's budget, plant false events; they can read nothing |
 | A compromised or hijacked intelligence vendor | provider responses rendered in the UI and written into tickets | inject markup or a hostile URL into the analyst's session |
 | Someone who can write to the browser's storage | `localStorage` for this origin | crash the console, plant markup in case history, pollute prototypes |
 | Someone who can read logs or an image layer | stdout, the built container | API keys, database credentials |
@@ -133,6 +135,34 @@ IP, an allowlisted host resolving to `127.0.0.1`, and a test that fails if any
 feed URL in the codebase is missing from the allowlist; a workspace's sink host
 reachable only by its own ticket client, and a typed internal host refused
 even with the private opt-in on.
+
+* **Channels are per client too (`app/services/notify.py`).** Slack, Teams and
+  Discord addresses must be on those services' own hosts. A webhook may be any
+  `https` address that does not resolve inside the server's network, reachable by
+  that one delivery, and redirects are not followed. Addresses are sealed, and the
+  API answers with the host only.
+
+### Log events (`app/services/logs.py`, `app/siem/`)
+
+* **Intake is bounded** before and after it is unpacked: 5 MB as sent, 25 MB
+  opened, 10,000 events, 8 KB a line, 200 fields, and a daily budget for each
+  workspace. A gzip bomb stops at the limit.
+* **A query cannot reach another workspace or run for ever.** The workspace is
+  added by the server and not part of the query's text; values are bound, never
+  written into SQL; length, depth and the number of terms are limited, and a
+  regular expression has 50 ms an event.
+* **Rules are data.** Sigma is parsed with a safe YAML loader into the same tree
+  a search becomes. A rule cannot run code, and one that uses what the engine
+  does not support is refused by name.
+* **Text from a log is somebody else's.** It is escaped where it is drawn, never
+  becomes a link, cannot start a formula in a CSV export, and in a chat message
+  loses its links and its mentions.
+* **Events are not sealed**, because a search has to read them. They are deleted
+  after the workspace's days; the disk they sit on should be encrypted.
+
+*Tests:* `test_siem_api.py`, `test_siem_store.py`, `test_siem_query.py`,
+`test_siem_sigma.py` and `test_notify.py`, and `web/tests/siem.spec.mjs` with
+hostile log lines in the browser.
 
 ### Indicator filtering (`app/ioc.py`)
 
@@ -362,12 +392,13 @@ lookalike host, is still refused (`tests/test_behind_a_proxy.py`).
 ## Verifying it yourself
 
 ```bash
-cd backend && pytest -q                 # 465 tests incl. the security suite and the audit's regressions
+cd backend && pytest -q                 # incl. the security suite and the audits' regressions
 cd backend && pip-audit -r requirements.txt
 python3 -m http.server 8123 --directory web &
 node web/tests/ui.spec.mjs              # workbench + campaign graph checks (needs Playwright)
 node web/tests/suite.spec.mjs           # site + console browser checks
 node web/tests/mobile.spec.mjs          # phones, tablets, and the assistant panel
+node web/tests/siem.spec.mjs            # the SIEM's panes, with hostile log lines
 node web/tests/security.spec.mjs        # hostile API, poisoned storage, CSP, tabnabbing
 ```
 
@@ -383,7 +414,8 @@ with `ENCRYPTION_KEY` (AES-256-GCM, a fresh nonce each time) into `case_inputs`,
 (`case_inputs:sealed:<case id>` is the associated data, so a value copied to another case's row does
 not open), with the SHA-256 of what was sealed beside them. A database backup without the key does
 not show them. Migration 0007 moved every 1.x paste and alert text there and dropped
-`cases.raw_input`; downgrading opens them and puts them back. Everything else about a case (the
+`cases.raw_input`; downgrading opens them and puts them back. Notes on a case are sealed the same way,
+bound to their note. Everything else about a case (the
 verdict, indicators, provider answers, the alert's source, severity, entities and techniques) is
 tier 2. `tests/test_case_inputs.py` covers the sealing, the binding, who reads the paste, the report
 after deletion, and the migration both ways.
@@ -391,8 +423,8 @@ after deletion, and the migration both ways.
 ## Rotating `ENCRYPTION_KEY`
 
 `python -m app.cli rotate-key` opens every sealed value with the current key and seals it again
-with a new one: the settings' secrets (provider keys, tracker credentials, the setup code) and every
-case's tier 1. It runs in one transaction, so if any value does not open with the current key
+with a new one: the settings' secrets (provider keys, tracker credentials, the setup code), every
+case's tier 1, notes, and the channels' addresses. It runs in one transaction, so if any value does not open with the current key
 nothing is changed, and a half-rotated database (values neither key opens) cannot happen. The new
 key comes from `NEW_ENCRYPTION_KEY` or `--new-key-file`, never from the command line, where it
 would stay in the shell's history; the current key is refused as the new one. The rotation is

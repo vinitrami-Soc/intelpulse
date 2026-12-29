@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>About · IntelPulse</title>
-<meta name="description" content="Why IntelPulse exists, what it holds to (show the arithmetic, private by design, yours to run), who builds it, its releases, and how to report a wrong verdict, a bug or a security issue.">
+<meta name="description" content="Why IntelPulse exists, what it holds to (show the working, private by design, yours to run), who builds it, its releases, and how to report a missed attack, a bug or a security issue.">
 <meta name="theme-color" content="#f6f7f9">
 <!-- A plain document: no script but assets/pages.js (the visitor's theme), nothing fetched. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="About · IntelPulse">
-<meta property="og:description" content="Why IntelPulse exists, what it holds to (show the arithmetic, private by design, yours to run), who builds it, its releases, and how to report a wrong verdict, a bug or a security issue.">
+<meta property="og:description" content="Why IntelPulse exists, what it holds to (show the working, private by design, yours to run), who builds it, its releases, and how to report a missed attack, a bug or a security issue.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23fe5729'/><path d='M14 52h16l8-22 12 44 9-30 7 8h20' fill='none' stroke='white' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="preload" href="assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css">
@@ -36,33 +36,36 @@
 <main id="doc" class="wrap doc" tabindex="-1">
 <article class="doc-body">
 <p class="eyebrow">About</p>
-<h1>Built for the analyst with forty alerts in the queue</h1>
-<p class="lede">IntelPulse is an open-source threat intelligence workbench. It reads the indicators in an alert,
-  asks every intelligence source a workspace has turned on about each of them at once, and gives back a verdict
-  with the arithmetic behind it. It is built and maintained by Vinit Rami, under the MIT licence.</p>
+<h1>Built for the person who has to explain the alert</h1>
+<p class="lede">IntelPulse is an open-source SIEM you run yourself. It reads your logs, finds the attack in them, and
+  shows the line, the rule and the arithmetic behind everything it says. It is built and maintained by Vinit Rami,
+  under the MIT licence.</p>
 <div class="doc-cta">
-  <a class="btn btn-dark btn-sm" href="index.html#/console/workbench">Try the demo</a>
+  <a class="btn btn-dark btn-sm" href="index.html#/console/dashboard">Try the demo</a>
   <a class="btn btn-light btn-sm" href="https://github.com/vinitrami-Soc/intelpulse" target="_blank" rel="noopener noreferrer">Read the code<span class="sr-only"> (opens GitHub in a new tab)</span></a>
 </div>
 
 <h2>Why it exists</h2>
-<p>An alert names a handful of indicators. Checking each by hand means pasting it into five or six vendor sites,
-  weighing what each one said in its own format, and writing it up: about twenty minutes an alert, at forty alerts
-  a shift. That is where triage time goes, and where an indicator gets missed, because the fifth tab is the one
-  skipped at 3 a.m. IntelPulse does that pass in one request, and shows its working.</p>
+<p>It began as a workbench for one chore. An alert names a handful of indicators, and checking each by hand means
+  pasting it into five or six vendor sites and weighing what each one said. The fifth tab is the one skipped at
+  3 a.m. IntelPulse did that pass in one request, and showed its working.</p>
+<p>That left the question in front of it: which alerts, and from where? The large SIEMs answer it at a price and a size
+  that a school, a clinic or a twenty-person company cannot take on, and they often hand over a score without saying
+  where it came from. So IntelPulse now reads the logs itself, and holds its detections to the rule its scores
+  already kept: show the working.</p>
 
 <h2>What it holds to</h2>
 <ul>
-  <li><strong>Show the arithmetic.</strong> Every score opens to what each source said, how much it counts, and
-    the sum. A verdict nobody can explain is a verdict nobody should act on.</li>
-  <li><strong>A source that is down is not a clean source.</strong> A lookup that timed out is left out of the
-    score rather than counted as a pass, and the confidence says how much of the picture answered.</li>
-  <li><strong>Private by design.</strong> Alert text is sealed and deleted on a schedule, nothing loads from
+  <li><strong>Show the working.</strong> A risk opens to its alerts, an alert to its lines, a score to what each
+    source said and the sum. Nobody should have to act on a number nobody can explain.</li>
+  <li><strong>Silence is not good news.</strong> A lookup that timed out is left out of the score and said to be
+    missing. A log source that stops sending raises an alert. A technique with no rule is drawn as a gap.</li>
+  <li><strong>Private by design.</strong> Logs stay on your server and are deleted on a schedule, nothing loads from
     another host, and an indicator goes only to the sources a workspace turned on. The
     <a href="privacy.html">privacy page</a> lists what is kept.</li>
   <li><strong>Yours to run.</strong> A server is one script to set up, with no account anywhere but on it.</li>
-  <li><strong>Measured, not claimed.</strong> 1,144 automated checks run on every change, and the extraction
-    benchmark says plainly that its test corpus is the project's own.</li>
+  <li><strong>Measured, not claimed.</strong> Every detection is tested on raw log lines it must catch and lines it
+    must not, and more than 1,800 automated checks run on every change.</li>
 </ul>
 
 <h2>Who builds it</h2>
@@ -93,9 +96,9 @@
 
 <h2>Get in touch</h2>
 <ul>
-  <li><strong>A wrong verdict, a bug or an idea:</strong> <a href="https://github.com/vinitrami-Soc/intelpulse/issues" target="_blank"
-    rel="noopener noreferrer">open an issue<span class="sr-only"> (opens GitHub in a new tab)</span></a>. A verdict you think is wrong is the most useful report
-    there is.</li>
+  <li><strong>A missed attack, a false alarm, a bug or an idea:</strong> <a href="https://github.com/vinitrami-Soc/intelpulse/issues" target="_blank"
+    rel="noopener noreferrer">open an issue<span class="sr-only"> (opens GitHub in a new tab)</span></a>. A detection that missed something is the most
+    useful report there is.</li>
   <li><strong>A security issue:</strong> report it privately, as the <a href="https://github.com/vinitrami-Soc/intelpulse/blob/main/SECURITY.md"
     target="_blank" rel="noopener noreferrer">security policy<span class="sr-only"> (opens GitHub in a new tab)</span></a> asks, never in a public issue.</li>
   <li><strong>Code:</strong> contributions are welcome, and <a href="https://github.com/vinitrami-Soc/intelpulse/blob/main/CONTRIBUTING.md"

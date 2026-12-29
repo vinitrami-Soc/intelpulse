@@ -203,6 +203,8 @@ i.cov0 { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); }
 .split-tools .wb-field { flex: 1 1 150px; padding: 7px 11px; font-size: 13px; }
 .split-tools .wb-hint { flex-basis: 100%; margin: 0; }
 .split-detail { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 18px 20px 28px; }
+/* it takes the focus when it opens on a phone, so that a reader starts there: a place, not a control */
+.split-detail:focus-visible { outline: 1px solid var(--line-2); outline-offset: 0; }
 .split-back { display: none; }
 .lv-filter { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 5px; }
 .lv-filter button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: var(--r-full); background: none; color: var(--ink-2); font: 600 12px var(--mono); }

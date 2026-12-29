@@ -37,8 +37,8 @@
 <article class="doc-body">
 <p class="eyebrow">Help</p>
 <h1>Using IntelPulse</h1>
-<p class="lede">How to get in, triage an alert, read the verdict and work a case. For anything about this server itself
-  (who may join, whether it sends email), ask its owner.</p>
+<p class="lede">How to get in, send logs, work an alert, search, and see a case through. For anything about this server
+  itself (who may join, whether it sends email), ask its owner.</p>
 
 <h2>Getting in</h2>
 <ul>
@@ -51,7 +51,44 @@
     and you choose your own the next time you sign in.</li>
 </ul>
 
-<h2>Triage an alert</h2>
+<h2>Sending logs</h2>
+<ol>
+  <li>An admin makes a token under <strong>API tokens</strong> with the scope <em>ingest</em>.</li>
+  <li>Point a sender at the server: <strong>Log sources</strong> shows the address and an example for <code>curl</code>,
+    Vector, Fluent Bit, Docker and syslog. To see what the server makes of a line, paste it there or choose a file.</li>
+  <li>Each sender appears in the list with how much it sent and when it was last heard. You do not say what format a log
+    is in.</li>
+</ol>
+
+<h2>Working an alert</h2>
+<ol>
+  <li><strong>Alerts</strong> has the most serious first. <kbd>J</kbd> and <kbd>K</kbd> move through them.</li>
+  <li>Read what happened and <strong>What to do</strong>. <strong>What else happened</strong> lists the other alerts about
+    the same host, person or address that day, in order.</li>
+  <li><strong>Acknowledge</strong> it so that others know someone is on it, or give it to a person.</li>
+  <li><strong>Close as</strong> a true positive, benign or a false positive. If it was a false alarm that will come back,
+    open its rule and add an <em>exception</em>: a query for the events to leave out, with a note on why.</li>
+  <li>When it needs more than a minute, <strong>Open a case</strong>.</li>
+</ol>
+<p><strong>Entities</strong> ranks hosts, people and addresses by risk. Open one to see the alerts that made the number.</p>
+
+<h2>Searching</h2>
+<div class="table-wrap">
+<table class="doc-table">
+  <thead><tr><th scope="col">Query</th><th scope="col">Finds</th></tr></thead>
+  <tbody>
+    <tr><td data-label="Query"><code>user:alice outcome:failure</code></td><td data-label="Finds">Events with both</td></tr>
+    <tr><td data-label="Query"><code>src:203.0.113.0/24 not host:dc-*</code></td><td data-label="Finds">A network, except hosts whose name starts with dc-</td></tr>
+    <tr><td data-label="Query"><code>"failed password" status&gt;=500</code></td><td data-label="Finds">Words in the raw line, and numbers</td></tr>
+    <tr><td data-label="Query"><code>outcome:failure | stats count by src</code></td><td data-label="Finds">How many, for each address</td></tr>
+    <tr><td data-label="Query"><code>| rare 10 process.name</code></td><td data-label="Finds">The ten least common programs</td></tr>
+  </tbody>
+</table>
+</div>
+<p><kbd>Ctrl</kbd> + <kbd>K</kbd> searches from anywhere. A search can be saved for the workspace, and an admin can make it a
+  detection.</p>
+
+<h2>Looking indicators up</h2>
 <ol>
   <li>Open the console and go to the <strong>Workbench</strong>.</li>
   <li>Paste the alert, the log lines or a list of indicators, or upload a <code>.txt</code>, <code>.log</code>,
@@ -106,15 +143,15 @@
   <li><strong>Audit:</strong> who did what. <em>Verify chain</em> proves no record was edited or removed.</li>
 </ul>
 
-<h2>Pushing alerts</h2>
-<p>A SIEM or an EDR can send its alerts with an <em>ingest</em> token: <code>POST /api/alerts</code> with the alert's
+<h2>Alerts from other tools</h2>
+<p>An EDR or another SIEM can send its alerts with an <em>ingest</em> token: <code>POST /api/alerts</code> with the alert's
   source, ID, title, severity and evidence. Each alert becomes a triaged case; sending the same one again returns the
   first case. The fields are in the
   <a href="https://github.com/vinitrami-Soc/intelpulse/blob/main/docs/API.md" target="_blank" rel="noopener noreferrer">API reference<span class="sr-only"> (opens GitHub in a new tab)</span></a>.</p>
 
 <h2>Limits</h2>
-<p>Each person and each token runs at most 30 triages a minute, and each workspace has a daily budget of triages and
-  pushed alerts that the server's owner sets. Past either, the console says when to try again.</p>
+<p>Each person and each token runs at most 30 triages a minute. Each workspace has a daily budget of events, and one of
+  triages and pushed alerts, that the server's owner sets. Past any of them, the console says when to try again.</p>
 
 <p class="doc-meta">What the server keeps, and for how long: <a href="privacy.html">privacy</a>.</p>
 </article>

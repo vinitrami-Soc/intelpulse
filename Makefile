@@ -1,4 +1,4 @@
-.PHONY: help install keys dev test test-web test-ui test-server lint audit content artifact feeds seed up down logs clean
+.PHONY: help install keys dev test test-web test-ui test-server lint audit content pictures feeds seed up down logs clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -51,8 +51,9 @@ content: ## hand the server's detection content, and its answers, to the browser
 	backend/.venv/bin/python scripts/build_content.py
 	backend/.venv/bin/python scripts/build_siem_fixtures.py
 
-artifact: ## build the shareable demo bundle into dist/artifact
-	node scripts/build-artifact.mjs
+pictures: ## take every picture the documents show, from the demo (needs playwright and ffmpeg)
+	node scripts/screenshots.mjs
+	node scripts/readme-art.mjs
 
 feeds: ## import every offline dataset (needs internet)
 	cd backend && .venv/bin/python -m app.cli feeds --all
