@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -353,3 +355,153 @@ class CaseInput(Base):
     sealed: Mapped[bytes] = mapped_column(LargeBinary)
     sha256: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# -- the SIEM ---------------------------------------------------------------------------
+# Times in these tables are epoch milliseconds, UTC: what the engine, the queries and the browser
+# compare, with no time zone for a database to get wrong.
+BigId = BigInteger().with_variant(Integer, "sqlite")      # only INTEGER counts up by itself there
+Json = JSON().with_variant(JSONB(), "postgresql")
+
+
+class LogEvent(Base):
+    """One event: the raw line, its fields, and the few of them searches start from.
+
+    The columns are the fields of the same meaning, lower-cased, so an index answers an equality.
+    `rules` holds the ids of the rules it matched, each between spaces, so a correlation finds the
+    matches before it without testing anything again.
+    """
+
+    __tablename__ = "events"
+    __table_args__ = (
+        Index("ix_events_workspace_t", "workspace_id", "t"),
+        Index("ix_events_workspace_host", "workspace_id", "host", "t"),
+        Index("ix_events_workspace_user", "workspace_id", "user", "t"),
+        Index("ix_events_workspace_src", "workspace_id", "src_ip", "t"),
+        Index("ix_events_workspace_dst", "workspace_id", "dst_ip", "t"),
+    )
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    t: Mapped[int] = mapped_column(BigInteger)
+    received: Mapped[int] = mapped_column(BigInteger)
+    dataset: Mapped[str] = mapped_column(String(64), default="")
+    category: Mapped[str] = mapped_column(String(32), default="")
+    action: Mapped[str] = mapped_column(String(64), default="")
+    outcome: Mapped[str] = mapped_column(String(16), default="")
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    user: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    src_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    dst_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    rules: Mapped[str] = mapped_column(Text, default="")
+    fields: Mapped[dict] = mapped_column(Json, default=dict)
+    message: Mapped[str] = mapped_column(Text, default="")
+    sample: Mapped[bool] = mapped_column(Boolean, default=False)   # from the sample data, removable in one go
+
+
+class Alert(Base):
+    """What a detection found: one for each rule and group, with its repeats folded in."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        Index("ix_alerts_workspace_status", "workspace_id", "status", "last"),
+        Index("ix_alerts_workspace_last", "workspace_id", "last"),
+        Index("ix_alerts_group", "workspace_id", "rule_id", "key", "last"),
+    )
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    rule_id: Mapped[str] = mapped_column(String(80))
+    title: Mapped[str] = mapped_column(String(200))
+    level: Mapped[str] = mapped_column(String(16))
+    techniques: Mapped[list] = mapped_column(Json, default=list)
+    key: Mapped[str] = mapped_column(String(64))                    # SHA-256 of the group
+    group: Mapped[dict] = mapped_column(Json, default=dict)
+    first: Mapped[int] = mapped_column(BigInteger)
+    last: Mapped[int] = mapped_column(BigInteger)
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    distinct: Mapped[int] = mapped_column(BigInteger, default=0)
+    event_ids: Mapped[list] = mapped_column(Json, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | acknowledged | closed
+    verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    assignee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_alerts_assignee_id"), nullable=True)
+    case_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cases.id", ondelete="SET NULL", name="fk_alerts_case_id"), nullable=True, index=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    acknowledged_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    closed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    sample: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AlertEntity(Base):
+    """A host, a person or an address an alert named."""
+
+    __tablename__ = "alert_entities"
+    __table_args__ = (Index("ix_alert_entities_name", "workspace_id", "kind", "name"),)
+
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)        # host | user | ip
+    name: Mapped[str] = mapped_column(String(255), primary_key=True)      # lower-cased
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    shown: Mapped[str] = mapped_column(String(255))                       # as the event spelled it
+
+
+class DetectionRule(Base):
+    """A workspace's own rule, or how it has tuned a built-in one (then `source` is null)."""
+
+    __tablename__ = "detection_rules"
+    __table_args__ = (UniqueConstraint("workspace_id", "rule_id", name="uq_detection_rule"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    rule_id: Mapped[str] = mapped_column(String(80))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    level: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    exceptions: Mapped[list] = mapped_column(Json, default=list)          # [{query, note, by, at}]
+    source: Mapped[dict | None] = mapped_column(Json, nullable=True)      # {sigma} or {query, title, level, group_by}
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_detection_rules_created_by"), nullable=True)
+    updated_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class SavedSearch(Base):
+    """A search someone gave a name, for the whole workspace."""
+
+    __tablename__ = "saved_searches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    query: Mapped[str] = mapped_column(Text)
+    hours: Mapped[int] = mapped_column(Integer, default=24)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_saved_searches_created_by"), nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class LogSource(Base):
+    """Who sends what: one row for each kind of log and each token, or person, that sent it."""
+
+    __tablename__ = "log_sources"
+    __table_args__ = (UniqueConstraint("workspace_id", "dataset", "sender", name="uq_log_source"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    dataset: Mapped[str] = mapped_column(String(64))
+    sender: Mapped[str] = mapped_column(String(120))
+    events: Mapped[int] = mapped_column(BigInteger, default=0)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    first_seen: Mapped[int] = mapped_column(BigInteger)
+    last_seen: Mapped[int] = mapped_column(BigInteger)
+
+
+class LogUsage(Base):
+    """Events and bytes taken in on a day (UTC), for the daily budget and the volume chart."""
+
+    __tablename__ = "log_usage"
+
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[int] = mapped_column(Integer, primary_key=True)           # days since 1970
+    events: Mapped[int] = mapped_column(BigInteger, default=0)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)

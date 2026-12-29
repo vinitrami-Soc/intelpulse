@@ -18,6 +18,9 @@ CAP_RANGE = (0, 100_000)
 TRIAGE_BUDGET = "triage_daily_budget"
 BUDGET_DEFAULT = 500
 BUDGET_RANGE = (1, 1_000_000)
+EVENT_BUDGET = "event_daily_budget"
+EVENTS_DEFAULT = 1_000_000
+EVENTS_RANGE = (1_000, 1_000_000_000)
 
 
 async def signup_open(db: AsyncSession) -> bool:
@@ -38,6 +41,13 @@ async def triage_budget(db: AsyncSession) -> int:
     return value if ok else BUDGET_DEFAULT
 
 
+async def event_budget(db: AsyncSession) -> int:
+    """Log events each workspace may send in a day (UTC)."""
+    value = await store.get_value(db, SERVER, EVENT_BUDGET, EVENTS_DEFAULT)
+    ok = isinstance(value, int) and not isinstance(value, bool) and EVENTS_RANGE[0] <= value <= EVENTS_RANGE[1]
+    return value if ok else EVENTS_DEFAULT
+
+
 async def signups_today(db: AsyncSession) -> int:
     """Workspaces made in the last 24 hours, the default organization aside."""
     since = utcnow() - timedelta(days=1)
@@ -52,6 +62,7 @@ async def describe(db: AsyncSession) -> dict[str, Any]:
         "signup_daily_cap": await signup_cap(db),
         "signups_today": await signups_today(db),
         "triage_daily_budget": await triage_budget(db),
+        "event_daily_budget": await event_budget(db),
         "workspaces": (await db.execute(select(func.count(Workspace.id)))).scalar_one(),
         "users": (await db.execute(select(func.count(User.id)))).scalar_one(),
     }

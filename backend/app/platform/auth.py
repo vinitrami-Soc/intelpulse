@@ -27,7 +27,7 @@ from ..models import (
 )
 
 ROLES = ("admin", "analyst")
-# read: every GET; triage: read plus extract and triage; ingest: POST /api/alerts only.
+# read: every GET; triage: read plus extract and triage; ingest: sending alerts and events only.
 TOKEN_SCOPES = ("read", "triage", "ingest")
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
 MIN_PASSWORD = 12

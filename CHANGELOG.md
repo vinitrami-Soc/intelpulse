@@ -20,6 +20,19 @@ JSON report are the public interface.
     logs it must catch and logs it must not. Community rules load too: 3,460 of SigmaHQ's 3,807,
     which catch 465 of its 470 recorded attacks (`scripts/sigma_check.py`).
 
+- **The SIEM's storage and API.** Send logs to `POST /api/events` as text, NDJSON or JSON, gzip or
+  plain; to Splunk's collector addresses, so Vector, Fluent Bit, OpenTelemetry and Docker send here
+  as they are; or as syslog (`python -m app.cli syslog`, the deploy kit's `syslog` profile). An
+  `ingest` token can send and read nothing.
+  - `GET /api/search` answers with the events, a histogram, the common values, or figures.
+  - Alerts fold their repeats, take a status, a verdict and an assignee, and open a case in one press.
+  - Rules can be turned off, given another level or exceptions, tried on the last days before they are
+    saved, and written as Sigma or from a search.
+  - The hosts, people and addresses alerts name have a risk score, shown with its arithmetic.
+  - An address, domain or file on an offline feed or your block list is marked as it arrives.
+  - A log source that goes quiet for a day is an alert of its own.
+  - Events are kept 30 days unless an admin sets 1 to 365, and a workspace has a daily event budget.
+
 ### Changed
 
 - ATT&CK is Enterprise 20.2, from one table generated from MITRE's release
@@ -36,6 +49,8 @@ JSON report are the public interface.
   sweep, which deletes alert text past its days, the feed refreshes and the heartbeat, so `/healthz`
   stayed green on the ones that worked. Each worker process now keeps one event loop. SQLite was not
   affected. On a server, `deploy/update.sh` is enough: the next hourly sweep deletes what is overdue.
+
+- On SQLite, foreign keys were not enforced, so rows that belong to a deleted one could stay behind.
 
 ### Removed
 

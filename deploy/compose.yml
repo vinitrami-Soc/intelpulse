@@ -81,6 +81,20 @@ services:
     depends_on:
       app: {condition: service_healthy}
 
+  syslog:
+    <<: *app
+    # For firewalls, routers and rsyslog, which send syslog and nothing else. It passes the lines to
+    # the app with SYSLOG_TOKEN, an `ingest` API token made in the console. Syslog has no password and
+    # no encryption, so it listens on this machine only until SYSLOG_BIND names an inner address.
+    command: ["python", "-m", "app.cli", "syslog", "--host", "0.0.0.0", "--url", "http://app:8000"]
+    ports:
+      - "${SYSLOG_BIND:-127.0.0.1}:${SYSLOG_PORT:-5514}:5514/udp"
+      - "${SYSLOG_BIND:-127.0.0.1}:${SYSLOG_PORT:-5514}:5514/tcp"
+    healthcheck: {disable: true}
+    depends_on:
+      app: {condition: service_healthy}
+    profiles: [syslog]
+
   tunnel:
     image: cloudflare/cloudflared:2026.12.2   # Dependabot moves it: Cloudflare supports a year of releases
     command: ["tunnel", "--no-autoupdate", "run"]

@@ -70,8 +70,8 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "rule": ("detection.rules",), "threat": ("threat.indicator",),
 }
 FIELD = re.compile(r"[A-Za-z_@][A-Za-z0-9_.@-]*")
-NUMBER = re.compile(r"-?\d{1,15}(\.\d{1,6})?\Z")
-CIDR = re.compile(r"[0-9A-Fa-f:.]+/\d{1,3}\Z")
+NUMBER = re.compile(r"-?[0-9]{1,15}(\.[0-9]{1,6})?\Z")
+CIDR = re.compile(r"[0-9A-Fa-f:.]+/[0-9]{1,3}\Z")
 SIGN = re.compile(r"(:)|[ \t]*(>=|<=|!=|=|>|<)")      # `status >= 500`, but a colon belongs to its field
 WORD_END = frozenset(" \t\r\n()\"|")
 KEYWORDS = frozenset({"and", "or", "not"})
@@ -198,7 +198,7 @@ def check_regex(pattern: str, at: int = 0) -> str:
 
 @lru_cache(maxsize=1024)
 def _regex(pattern: str) -> regex.Pattern:
-    return regex.compile(pattern, regex.IGNORECASE)
+    return regex.compile(pattern, regex.IGNORECASE | regex.ASCII)
 
 
 def regex_found(pattern: str, value: str) -> bool:
@@ -245,7 +245,7 @@ class _Reader:
     def keyword(self) -> str:
         """The keyword that starts here, or ""."""
         self.space()
-        match = re.compile(r"(and|or|not)(?=[\s(\"]|$)", re.IGNORECASE).match(self.text, self.i)
+        match = re.compile(r"(and|or|not)(?=[ \t\r\n(\"]|$)", re.IGNORECASE).match(self.text, self.i)
         return match[1].lower() if match else ""
 
     def word(self, *, listed: bool = False) -> str:
@@ -389,7 +389,7 @@ class _Reader:
             wanted = self.quoted()
             return _fields(name, lambda f: {"f": f, "eq": wanted})
         if self.text[self.i] == "/":
-            end = re.compile(r"/((?:[^/\\]|\\.)+)/(?=[\s()|,]|$)").match(self.text, self.i)
+            end = re.compile(r"/((?:[^/\\]|\\.)+)/(?=[ \t\r\n()|,]|$)").match(self.text, self.i)
             if end:
                 at, self.i = self.i, end.end()
                 pattern = check_regex(end[1].replace("\\/", "/"), at)
@@ -419,7 +419,7 @@ class _Reader:
             self.i = verb.end()
         if name in ("top", "rare"):
             self.space()
-            limit = re.compile(r"\d{1,6}(?=\s)").match(self.text, self.i)
+            limit = re.compile(r"[0-9]{1,6}(?=[ \t\r\n])").match(self.text, self.i)
             if limit:
                 self.i = limit.end()
             by = self.names(f"`{name}` needs a field")
@@ -430,8 +430,8 @@ class _Reader:
         aggs = []
         while True:
             self.space()
-            agg = re.compile(r"(count|dc|sum|min|max|avg)\b(?:\(\s*([A-Za-z_@][\w.@-]*)?\s*\))?",
-                             re.IGNORECASE).match(self.text, self.i)
+            agg = re.compile(r"(count|dc|sum|min|max|avg)\b(?:\([ \t]*([A-Za-z_@][A-Za-z0-9_.@-]*)?[ \t]*\))?",
+                             re.IGNORECASE | re.ASCII).match(self.text, self.i)
             if not agg:
                 raise QueryError("`stats` takes count, dc(field), sum(field), min(field), max(field) or avg(field)",
                                  self.i)
@@ -447,7 +447,7 @@ class _Reader:
             raise QueryError("`stats` takes at most 4 figures", at)
         by = []
         self.space()
-        if re.compile(r"by\s", re.IGNORECASE).match(self.text, self.i):
+        if re.compile(r"by[ \t\r\n]", re.IGNORECASE).match(self.text, self.i):
             self.i += 2
             by = self.names("`by` needs a field")
         return {"aggs": aggs, "by": by, "order": "desc", "limit": 100}

@@ -11,7 +11,7 @@ from app.siem.query import fields_of
 
 from .siem_samples import BASE, CASES
 
-ALERTING = [rid for rid, rule in builtin().items() if not rule["silent"]]
+ALERTING = [rid for rid, rule in builtin().items() if not rule["silent"] and rule["kind"] != "platform"]
 RULES = RuleSet(builtin().values())
 
 

@@ -12,10 +12,12 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, inspect
+from sqlalchemy import Connection, event, inspect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from .config import settings
+from .siem import sql
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,16 @@ def _normalise_url(url: str) -> str:
 
 
 engine = create_async_engine(_normalise_url(settings.database_url), future=True, pool_pre_ping=True)
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine.sync_engine, "connect")
+    def _prepare_sqlite(connection, _record) -> None:
+        sql.install(connection)
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")      # off by default, so ON DELETE CASCADE did nothing
+        cursor.execute("PRAGMA journal_mode=WAL")     # a search can read while a batch is written
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=10000")
+        cursor.close()
 SessionFactory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 
@@ -60,9 +72,22 @@ def _upgrade(connection: Connection) -> None:
     command.upgrade(config, "head")
 
 
+async def migrate(url: str) -> None:
+    """Bring the database at `url` to the newest migration, on a connection of its own.
+
+    Not one of the engine's: those enforce foreign keys on SQLite, where a migration rebuilds a
+    table by dropping the old one, and dropping `cases` would then delete every row that points at it.
+    """
+    migrator = create_async_engine(_normalise_url(url), poolclass=NullPool)
+    try:
+        async with migrator.begin() as conn:
+            await conn.run_sync(_upgrade)
+    finally:
+        await migrator.dispose()
+
+
 async def init_db() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(_upgrade)
+    await migrate(settings.database_url)
     logger.info("database ready: %s", engine.url.render_as_string(hide_password=True))
 
 

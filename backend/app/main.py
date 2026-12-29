@@ -31,6 +31,7 @@ from .routers import (
     lists,
     profile,
     server,
+    siem,
     team,
     tokens,
     triage,
@@ -64,6 +65,8 @@ sources in one request, so an analyst stops opening six browser tabs per IOC.
 * `POST /api/triage` — enrich every indicator in parallel and score it
 * `POST /api/triage/report` — the same, returned as a ready-to-paste SOC ticket
 * `POST /api/alerts` — a SIEM pushes an alert; it is triaged into a case and its ticket
+* `POST /api/events` — send logs: lines, NDJSON or JSON; they are stored, searched and run through the detections
+* `GET  /api/search` — search them: `outcome:failure | stats count by user, src`
 * `GET  /api/scoring/model` — the exact weights behind every verdict
 
 Sources: AbuseIPDB, AlienVault OTX, GreyNoise, ThreatFox, URLhaus, plus offline
@@ -156,7 +159,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"error": exc.error, "detail": exc.detail},
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.error, "detail": exc.detail, **exc.extra},
                             headers=exc.headers)
 
     # Every refusal the API can make, in the contract: schema fuzzing flagged
@@ -176,10 +179,11 @@ def create_app() -> FastAPI:
     app.include_router(healthz.router)   # /healthz, for monitors: 200 or 503
     app.include_router(account.router, prefix="/api", responses=refusals)
     app.include_router(invites.public, prefix="/api", responses=refusals)
+    app.include_router(siem.collector)       # /services/collector: Splunk's address, so its senders work as they are
     # Everything else needs a verified caller. Each route also names the actor it acts
     # for; this router-wide check is the backstop that makes a forgotten one a 401, not a leak.
     signed_in = [Depends(require_actor)]
-    for module in (triage, alerts, cases, lists, intel, tokens, settings_router, team, profile, views, server, invites):
+    for module in (triage, alerts, cases, lists, intel, tokens, settings_router, team, profile, views, server, invites, siem):
         app.include_router(module.router, prefix="/api", responses=refusals, dependencies=signed_in)
 
     if settings.web_dir is not None and (settings.web_dir / "index.html").is_file():

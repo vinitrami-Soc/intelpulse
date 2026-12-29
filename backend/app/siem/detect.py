@@ -195,8 +195,10 @@ def windows(rule: Rule, hits: Sequence[Hit]) -> list[tuple[int, int] | None]:
             first = min(r[0] for r in recent) if all(len(r) == s["need"] for r, s in zip(recent, steps, strict=True)) else None
         else:
             first = start[-1] if steps[-1]["rule"] in hit.bases else None
-        if first is not None and hits[first].t > hit.t - span:
-            out[i] = first, len(steps)
+        while hits[left].t <= hit.t - span:
+            left += 1
+        if first is not None and first >= left:
+            out[i] = left, len(steps)            # the alert holds all of the window, not only the steps
     return out
 
 
