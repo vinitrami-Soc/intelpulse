@@ -38,6 +38,10 @@ JSON report are the public interface.
   from: raw lines on one side, what is found on the other, and the risk as it climbs. Below it a visitor's own
   log line is read, a search answered, a risk and a verdict taken apart, and the coverage drawn. Every figure
   is counted from the rules when the page is drawn.
+- **Documents for a SIEM**: [docs/SIEM.md](docs/SIEM.md) from a line of log to a closed case, with a rule to
+  start from; the README, the product, about, privacy, help and terms pages, and the design, server and
+  security notes rewritten for 3.0, with new pictures. A test holds their counts, limits, examples and links
+  to the code.
 - **A case is a place to work.** Its alerts, notes, indicators, evidence and tickets on one page, with one
   line of activity: every change and every note, in order. An alert of the same story joins the case, and
   closing the case closes them all.

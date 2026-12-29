@@ -228,6 +228,8 @@ async function detections() {
   check("and then it is gone", await until(page, () => location.hash === "#/console/detections") && !(await api(page, "/api/rules")).some((r) => r.id === "someone_opened_notepad"));
   await visit(page, "detections/coverage");
   await page.waitForSelector(".cov-cell");
+  const names = await page.evaluate(() => { const E = window.IntelPulseSiemEngine, ids = new Set(E.rules.filter((r) => !r.silent).flatMap((r) => r.techniques.map((t) => E.describe(t).id))); return [ids.size, new Set([...ids].map((id) => id.split(".")[0])).size]; });
+  check("it counts techniques as the front page does, and says how it folds them", (await text(page, "#dn-body h4")).startsWith(names[0] + " techniques covered, shown as " + names[1] + " "), await text(page, "#dn-body h4"));
   check("coverage has every tactic, and a cell leads to its rules", (await page.$$(".cov-col")).length === 15 && await page.$$eval(".cov-cell", (c) => c.every((a) => a.getAttribute("href").startsWith("#/console/detections"))));
   await page.context().close();
 }

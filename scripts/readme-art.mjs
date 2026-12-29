@@ -1,76 +1,32 @@
-/* The README's key art: docs/readme/*.png, from docs/readme/art.html.
+/* The README's key art: docs/readme/*.png from docs/readme/art.html, and docs/readme/caught.gif.
  *
- *   PLAYWRIGHT_MODULE=.../playwright/index.mjs node scripts/readme-art.mjs
+ *   PLAYWRIGHT_MODULE=.../playwright/index.mjs node scripts/screenshots.mjs    first: the shots in the slides
+ *   PLAYWRIGHT_MODULE=.../playwright/index.mjs node scripts/readme-art.mjs [slides|gif]
  *
- * It serves the repository on 127.0.0.1 for the length of the run, takes two fresh shots of the
- * public demo (the workbench on the firewall sample, and its "How was this scored?" dialog, in the
- * dark theme) into docs/readme/shots/, then saves each <section class="slide"> of art.html as
- * docs/readme/<id>.png at twice the pixels, and the repository's social preview at 1280 x 640.
- * The server views it shows come from docs/screenshots/server-*.png: make those first with
- * scripts/screenshots-server.mjs. Everything in them is sample data (RFC 5737, made-up names).
+ * Each <section class="slide"> of art.html becomes docs/readme/<id>.png at twice the pixels, and the
+ * repository's social preview at 1280 x 640. The GIF is the front page's hero: an attack played through
+ * the engine, filmed. It needs ffmpeg.
  */
-import { createServer } from "node:http";
-import { mkdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, normalize } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serve } from "./serve.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = join(ROOT, "docs", "readme");
-mkdirSync(join(OUT, "shots"), { recursive: true });
-
-const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
-  ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
-const server = createServer((req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^([/\\])+/, "");
-  const file = join(ROOT, path.endsWith("/") || path === "" ? join(path, "index.html") : path);
-  try {
-    if (!file.startsWith(ROOT) || !statSync(file).isFile()) throw new Error("no");
-    res.writeHead(200, { "Content-Type": TYPES[extname(file)] || "application/octet-stream" });
-    res.end(readFileSync(file));
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const BASE = `http://127.0.0.1:${server.address().port}/`;
-
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), ".."), OUT = join(ROOT, "docs", "readme");
+const what = process.argv[2], { base, close } = await serve(ROOT);
 const browser = await chromium.launch();
 
-/* 1. the demo, dark, on the firewall sample */
-const demo = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
-await demo.goto(BASE + "web/index.html", { waitUntil: "load" });
-await demo.evaluate(() => localStorage.setItem("ip:theme", JSON.stringify("dark")));
-await demo.goto(BASE + "web/index.html#/console/workbench", { waitUntil: "load" });
-await demo.reload({ waitUntil: "load" });   // the theme is read once, at load
-/* the site's floating bar, the assistant and the back-to-top button would sit over the findings */
-await demo.addStyleTag({ content: ".nav-shell, .ai-fab, .to-top, #progress { display: none !important; }" });
-await demo.waitForSelector('.wb-starter[data-scenario="firewall"]');
-await demo.click('.wb-starter[data-scenario="firewall"]');
-await demo.waitForSelector("#wb-results:not([hidden]) .wb-ioc", { timeout: 10000 });
-await demo.waitForTimeout(1200);
-await demo.evaluate(() => {
-  const results = document.querySelector("#wb-results");
-  window.scrollTo({ top: results.getBoundingClientRect().top + window.scrollY - 24, behavior: "instant" });
-});
-await demo.waitForTimeout(600);
-await demo.screenshot({ path: join(OUT, "shots", "workbench.png") });
-await demo.click("[data-math]");
-await demo.waitForSelector("#wb-dialog[open]");
-await demo.waitForTimeout(500);
-await (await demo.$("#wb-dialog")).screenshot({ path: join(OUT, "shots", "scoring.png") });
-await demo.close();
-console.log("saved docs/readme/shots/workbench.png and scoring.png");
-
-/* 2. the slides */
 async function render(scale, ids) {
-  /* One slide at a time, alone on a page the size of the slide: an element screenshot of a
-     slide among others came out clipped at the wrong scale. */
+  /* One slide at a time, alone on a page the size of the slide: an element screenshot of a slide among
+     others came out clipped at the wrong scale. */
   const page = await browser.newPage({ viewport: { width: 1400, height: 1200 }, deviceScaleFactor: scale });
-  await page.goto(BASE + "docs/readme/art.html", { waitUntil: "load" });
+  await page.goto(base + "docs/readme/art.html", { waitUntil: "load" });
   await page.evaluate(async () => {
     await document.fonts.ready;
-    await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
+    await Promise.all([...document.images].map((img) => img.decode()));
   });
   for (const [id, file] of ids) {
     const size = await page.evaluate((only) => {
@@ -81,14 +37,39 @@ async function render(scale, ids) {
       return { width: Math.round(box.width), height: Math.round(box.height) };
     }, id);
     await page.setViewportSize(size);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(200);
     await page.screenshot({ path: join(OUT, file), omitBackground: true });
     console.log("saved docs/readme/" + file + " (" + size.width + " x " + size.height + ")");
   }
   await page.close();
 }
-await render(2, ["hero", "how", "work", "soc", "private", "numbers", "more"].map((id) => [id, id + ".png"]));
-await render(1, [["social", "social-preview.png"]]);
 
+/* The hero, filmed for as long as the attack takes, then held on its end. */
+async function film() {
+  const frames = mkdtempSync(join(tmpdir(), "ip-film-")), page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  await page.goto(base + "web/index.html", { waitUntil: "load" });
+  await page.addStyleTag({ content: ".nav-shell, .ai-fab, .to-top, #progress { display: none !important; }" });
+  /* pressed from inside the page: a real click scrolls to the button first */
+  const top = await page.evaluate(() => {
+    document.querySelector('[data-scenario="ssh"]').click();
+    document.querySelector(".stage-in").scrollIntoView({ block: "start", behavior: "instant" });
+    scrollBy({ top: -40, behavior: "instant" });
+    return document.querySelector(".stage-in").getBoundingClientRect().top;
+  });
+  const clip = { x: 20, y: Math.max(0, top - 24), width: 1160, height: 600 }, began = Date.now();
+  let n = 0;
+  for (; Date.now() - began < 15500; n++) writeFileSync(join(frames, String(n).padStart(4, "0") + ".png"), await page.screenshot({ clip }));
+  const rate = (n / ((Date.now() - began) / 1000)).toFixed(2);
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", rate, "-i", join(frames, "%04d.png"), "-vf",
+    "fps=8,scale=960:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=2.5,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", join(OUT, "caught.gif")]);
+  rmSync(frames, { recursive: true });
+  await page.close();
+  console.log("saved docs/readme/caught.gif from " + n + " frames at " + rate + " a second");
+}
+
+await Promise.all([
+  what === "gif" ? null : render(2, ["hero", "how", "work", "soc", "private", "numbers", "more"].map((id) => [id, id + ".png"])).then(() => render(1, [["social", "social-preview.png"]])),
+  what === "slides" ? null : film()
+]);
 await browser.close();
-server.close();
+close();
