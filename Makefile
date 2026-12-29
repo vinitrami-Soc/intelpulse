@@ -46,8 +46,9 @@ lint: ## ruff check
 audit: ## check dependencies against the vulnerability database
 	cd backend && .venv/bin/pip-audit -r requirements.txt
 
-content: ## hand the server's detection content to the browser engine (web/assets/siem-content.js)
+content: ## hand the server's detection content, and its answers, to the browser engine
 	backend/.venv/bin/python scripts/build_content.py
+	backend/.venv/bin/python scripts/build_siem_fixtures.py
 
 artifact: ## build the shareable demo bundle into dist/artifact
 	node scripts/build-artifact.mjs

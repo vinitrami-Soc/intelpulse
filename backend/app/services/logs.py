@@ -379,6 +379,7 @@ async def forget(db: AsyncSession, workspace_id: int, *, before: int | None = No
     if sample:
         conditions.append(LogEvent.sample.is_(True))
         await db.execute(delete(Alert).where(Alert.workspace_id == workspace_id, Alert.sample.is_(True)))
+        await db.execute(delete(LogSource).where(LogSource.workspace_id == workspace_id, LogSource.sender == SAMPLE_SENDER))
     return (await db.execute(delete(LogEvent).where(*conditions))).rowcount or 0
 
 

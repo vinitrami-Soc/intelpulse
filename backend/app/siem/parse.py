@@ -15,8 +15,8 @@ from typing import Any
 
 import yaml
 
-from .events import MAX_LINE, MAX_VALUE, SPACE, Event, flatten, loads, normalise, parse_time
-from .query import Test, compile_test, simplify
+from .events import MAX_LINE, MAX_VALUE, SPACE, Event, flatten, loads, normalise, parse_time, storable
+from .query import Test, compile_test, fold, simplify
 from .query import parse as parse_query
 
 CONTENT = Path(__file__).resolve().parent / "content"
@@ -209,7 +209,7 @@ def _from_line(raw: str, received: int) -> Event:
             program, pid, text = tag[1], tag[2] or "", tag[3]
         elif text.startswith(": "):
             text = text[2:]
-    program = program.rsplit("/", 1)[-1].lower()
+    program = fold(program.rsplit("/", 1)[-1])
 
     fields: dict[str, str] | None = None
     if text.startswith("{") and (data := loads(text)) is not None:
@@ -309,7 +309,8 @@ def parse(record: str | dict[str, Any], received: int, *, host: str = "") -> Eve
         data = loads(text) if text.startswith("{") else None
         event = _from_line(record, received) if data is None else _from_json(data, received, text)
     if host:
-        event.fields.setdefault("host.name", host[:MAX_VALUE])
+        event.fields.setdefault("host.name", storable(host)[:MAX_VALUE])
+    event.message = storable(event.message)
     if event.t > received + 86_400_000:   # a clock that is wrong must not hide the event in the future
         event.t = received
         event.fields["event.clock"] = "ahead"
@@ -322,7 +323,7 @@ def known_fields() -> frozenset[str]:
     names = {"event.dataset", "event.truncated", "event.clock", "network.direction", "threat.indicator", "threat.feed",
              "threat.family", "detection.rules", "file.name", "process.name", "process.parent.name", "url.path",
              "url.query", "url.domain", "dns.question.registered_domain", "dns.question.subdomain", "destination.domain",
-             "source.domain", "user.domain", "file.hash.md5", "file.hash.sha1", "file.hash.sha256"}
+             "source.domain", "user.domain", "user.email", "user.target.domain", "user.target.email", "file.hash.md5", "file.hash.sha1", "file.hash.sha256"}
     for parser in (p for group in parsers() for p in group):
         for values in (dict.fromkeys(parser.fields, ""), parser.joined, parser.set, *parser.codes.values(),
                        *(v for _, v in parser.rules), *(v for _, v in parser.patterns)):

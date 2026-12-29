@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import CIDR, INET
 from sqlalchemy.sql import ColumnElement
 
 from ..models import LogEvent
-from .query import Node, QueryError, address, fold, network, number, pattern_parts, regex_found
+from .query import Node, QueryError, address, fold, network, number, pattern_parts, regex_found, regex_source
 
 # fields with a column of their own, already lower-cased and indexed
 COLUMNS = {
@@ -98,12 +98,12 @@ def where(node: Node, dialect: str) -> ColumnElement[bool]:
             column = folded(field, dialect)
         return column == wanted[0] if len(wanted) == 1 else column.in_(wanted)
     if "like" in node:
+        if field == "detection.rules":      # several ids in one column, each with a space on both sides
+            return like(LogEvent.rules, f"* {node['like']} *")
         return like(folded(field, dialect), node["like"])
     if "re" in node:
         if postgres:
-            # \b is a backspace to Postgres; its word boundary is \y
-            pattern = re.sub(r"\\(.)", lambda m: r"\y" if m[1] == "b" else m[0], node["re"])
-            return func.left(value_of(field), 4_096).op("~*")(pattern)
+            return func.left(value_of(field), 4_096).op("~")(regex_source(node["re"]))
         return func.re_found(node["re"], value_of(field)) == 1
     if "cidr" in node:
         if not postgres:

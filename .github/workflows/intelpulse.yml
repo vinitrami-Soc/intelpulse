@@ -50,6 +50,11 @@ jobs:
         # No network, no API keys, no Redis: the providers are stubbed, so a
         # failure here is the pipeline's own behaviour and not a vendor's.
         run: pytest -q -n auto --dist loadfile
+      - name: The browser's engine gives the same answers on damaged input
+        # The fixed fixture runs in the engine job. This one breaks 4,000 logs and queries first.
+        run: |
+          python scripts/build_siem_fixtures.py --fuzz 4000 1 > "$RUNNER_TEMP/fuzz.json"
+          PARITY="$RUNNER_TEMP/fuzz.json" node --test web/tests/siem.test.mjs
 
   postgres:
     name: backend · the same tests on Postgres

@@ -162,7 +162,7 @@ async def create(db: AsyncSession, actor: Actor, source: dict[str, Any]) -> dict
     await db.flush()
     await audit.record(db, action="rule.created", actor=actor.label, workspace_id=actor.workspace_id, target=rule["id"],
                        detail={"title": rule["title"], "level": rule["level"]})
-    return shown({**rule, "enabled": True, "builtin": False, "written": source})
+    return shown({**rule, "enabled": True, "builtin": False, "written": source, "updated_at": row.updated_at})
 
 
 async def update(db: AsyncSession, actor: Actor, rule_id: str, changes: dict[str, Any]) -> dict[str, Any]:

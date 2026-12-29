@@ -216,7 +216,8 @@ tags: [attack.t1543.003]
 logsource: {category: configuration}
 detection:
   selection: {event.action: service_installed}
-  condition: selection
+  filter_remote: {service.name|contains: [psexe, paexe, csexe, remcom]}      # its own rule, and higher
+  condition: selection and not filter_remote
 intelpulse:
   group_by: [host.name, service.name]
 ---
