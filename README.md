@@ -246,9 +246,10 @@ Every data route needs a signed-in session (with its CSRF token on writes) or a 
 workspace sees only its own data. Outbound requests go to a fixed list of intelligence hosts, and to the
 tracker and channels an admin set, over HTTPS with the address checked at every hop. Text from a log is
 somebody else's text, and possibly an attacker's: it is escaped wherever it is drawn, never becomes a link,
-and cannot start a formula in an export. Two rounds of review found 23 issues, each fixed and recorded:
-[the September audit](docs/SECURITY-AUDIT.md) and [the November review](docs/SECURITY-REVIEW.md). Every control
-and the test behind it is in [docs/SECURITY.md](docs/SECURITY.md).
+and cannot start a formula in an export. Three rounds of review found 32 issues, each fixed and recorded:
+[September](docs/SECURITY-AUDIT.md), [November](docs/SECURITY-REVIEW.md) and
+[December](docs/SECURITY-REVIEW-3.0.md). Every control and the test behind it is in
+[docs/SECURITY.md](docs/SECURITY.md).
 
 A source that failed says `skipped` or `error`, never "clean". The coverage map says a gap is a gap. The advice on
 an alert is defensive only: block, hunt, isolate, revoke, patch. Please report a vulnerability privately, as

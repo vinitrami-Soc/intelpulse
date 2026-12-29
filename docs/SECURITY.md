@@ -109,7 +109,7 @@ The controls exist anyway, because "no sink today" is not a control:
 * **HTTPS only.** Plain HTTP is refused before a socket is opened.
 * **Resolution check.** The resolved addresses are tested against private,
   loopback, link-local (including `169.254.169.254`), CGNAT, benchmarking and
-  documentation space. An allowlisted host whose DNS answer points inward
+  documentation space, an IPv4 address written inside an IPv6 one included. An allowlisted host whose DNS answer points inward
   (rebinding, a poisoned resolver, a hijacked domain) is refused.
 * **Redirects are re-validated.** httpx re-enters the transport for every hop,
   so a vendor redirecting to an internal host is blocked at the hop that tries
@@ -139,8 +139,9 @@ even with the private opt-in on.
 * **Channels are per client too (`app/services/notify.py`).** Slack, Teams and
   Discord addresses must be on those services' own hosts. A webhook may be any
   `https` address that does not resolve inside the server's network, reachable by
-  that one delivery, and redirects are not followed. Addresses are sealed, and the
-  API answers with the host only.
+  that one delivery, and redirects are not followed. Nothing of its answer is read
+  but the status, and why an address was refused is said in the server's log only.
+  Addresses are sealed, and the API answers with the host only.
 
 ### Log events (`app/services/logs.py`, `app/siem/`)
 
@@ -149,8 +150,9 @@ even with the private opt-in on.
   workspace. A gzip bomb stops at the limit.
 * **A query cannot reach another workspace or run for ever.** The workspace is
   added by the server and not part of the query's text; values are bound, never
-  written into SQL; length, depth and the number of terms are limited, and a
-  regular expression has 50 ms an event.
+  written into SQL; length, depth and the number of terms are limited. A regular
+  expression has 50 ms an event and one second a batch, and lets the rest of the
+  server work meanwhile.
 * **Rules are data.** Sigma is parsed with a safe YAML loader into the same tree
   a search becomes. A rule cannot run code, and one that uses what the engine
   does not support is refused by name.

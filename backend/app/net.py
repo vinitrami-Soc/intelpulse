@@ -25,6 +25,7 @@ import ipaddress
 import logging
 import socket
 import time
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -84,7 +85,10 @@ _BLOCKED_NETWORKS = tuple(
     )
 )
 
+_NAT64, _V4_COMPATIBLE = ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96")
+
 _RESOLUTION_TTL = 60.0
+MAX_TYPED_ANSWER = 1_000_000      # bytes read of an answer from an address an admin typed; compressed, a fiftieth
 _resolution_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
 
 
@@ -97,7 +101,13 @@ def is_blocked_address(value: str) -> bool:
         address = ipaddress.ip_address(value)
     except ValueError:
         return True  # un-parseable is not provably safe
-    return any(address in network for network in _BLOCKED_NETWORKS)
+    # an IPv4 address can be written inside an IPv6 one, and the system connects to the inner one
+    inner = []
+    if address.version == 6:
+        inner = [address.ipv4_mapped, address.sixtofour, *(address.teredo or ())]
+        if address in _NAT64 or address in _V4_COMPATIBLE:
+            inner.append(ipaddress.IPv4Address(int(address) & 0xFFFF_FFFF))
+    return any(a in network for a in (address, *filter(None, inner)) for network in _BLOCKED_NETWORKS)
 
 
 async def resolve(host: str) -> tuple[str, ...]:
@@ -154,7 +164,32 @@ class GuardedTransport(httpx.AsyncHTTPTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         await assert_allowed(request.url, self.extra_hosts)
-        return await super().handle_async_request(request)
+        typed = (request.url.host or "").lower() in self.extra_hosts
+        if typed:
+            request.headers["Accept-Encoding"] = "identity"
+        response = await super().handle_async_request(request)
+        if typed:
+            packed = response.headers.get("content-encoding", "identity").lower() not in ("", "identity")
+            response.stream = _Capped(response.stream, MAX_TYPED_ANSWER // 50 if packed else MAX_TYPED_ANSWER)
+        return response
+
+
+class _Capped(httpx.AsyncByteStream):
+    """An answer from an address somebody typed into Settings, which may never end."""
+
+    def __init__(self, stream: httpx.AsyncByteStream, limit: int) -> None:
+        self.stream, self.limit = stream, limit
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        size = 0
+        async for chunk in self.stream:
+            size += len(chunk)
+            if size > self.limit:
+                raise EgressBlocked("the answer was too long")
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self.stream.aclose()
 
 
 def build_client(*, extra_hosts: frozenset[str] = frozenset(), **kwargs) -> httpx.AsyncClient:

@@ -110,6 +110,12 @@ JSON report are the public interface.
   the server waited. The commit comes first now. In 2.0 and 2.1 too.
 - **An admin could set their own password without the current one**, through the team's route and not the console,
   so whoever held their stolen session could make the account theirs. In 2.0 and 2.1 too.
+- **A slow regular expression in a rule** could stop the whole server while the rule was tried, and hold up every
+  workspace's logs once it was saved. It has a second of a batch now, on a thread of its own.
+- **The syslog receiver stopped for good** when a thousand waiting lines were together larger than the server
+  takes. Its requests and its queue are bounded in bytes.
+- The egress guard sees an IPv4 address written inside an IPv6 one, and at most 1 MB is read of the answer of an
+  address an admin typed. Reviewed for 3.0: [docs/SECURITY-REVIEW-3.0.md](docs/SECURITY-REVIEW-3.0.md).
 - A number too large for its column, a zero byte in text and `{"status": null}` for a case were each a `500`.
   Every route is now fuzzed from the OpenAPI document (`tests/test_api_fuzz.py`), on SQLite and on Postgres.
 - A search read the events ten times: for the page, the total, the chart, and each list of common values. It reads

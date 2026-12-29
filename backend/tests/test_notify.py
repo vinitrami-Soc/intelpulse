@@ -166,7 +166,7 @@ async def test_an_address_is_kept_sealed_and_never_shown(owner, kind, url):
     assert httpx.URL(url).path.encode() not in row.sealed and httpx.URL(url).path not in audited
 
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "10.0.0.5"])
+@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "10.0.0.5", "::ffff:10.0.0.5"])
 async def test_a_webhook_cannot_reach_inside(owner, monkeypatch, address):
     """The real client, and a name that answers with an inside address."""
     async def inside(_host):
@@ -174,7 +174,8 @@ async def test_a_webhook_cannot_reach_inside(owner, monkeypatch, address):
     monkeypatch.setattr("app.net.resolve", inside)
     made = await _add(owner, **HOOK)
     answer = (await owner.post(f"/api/notifiers/{made['id']}/test")).json()
-    assert answer == {"arrived": False, "error": f"soar.example.com resolved to non-routable address {address}"}
+    # and is not told what the name is inside: that would map the network for whoever may add a channel
+    assert answer == {"arrived": False, "error": "this server may not reach that address"}
 
 
 async def test_a_redirect_is_not_followed(owner, outside):

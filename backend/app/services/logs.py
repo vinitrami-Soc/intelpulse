@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -24,10 +25,12 @@ from ..siem.detect import Hit, Rule, RuleSet, Span, advance, entities_of, group_
 from ..siem.events import Event, is_private
 from ..siem.pack import SOURCE_QUIET
 from ..siem.parse import parse
-from ..siem.query import fold
+from ..siem.query import REGEX_BATCH, fold, patience
 from ..siem.sql import COLUMNS, SIZES, as_number, folded
 from . import notify
 from .detections import now_ms, ruleset
+
+logger = logging.getLogger("intelpulse.logs")
 
 MAX_BATCH = 10_000
 CONTEXT = 5_000            # earlier matches a correlation looks back at, for one group
@@ -327,11 +330,16 @@ async def take_in(workspace_id: int, records: Sequence[Record | Sent], *, sender
         rules = await ruleset(db, workspace_id)
         await _intelligence(db, workspace_id, rows)
 
-        def match() -> None:
-            for row in rows:
-                row.rules = rules.match(row.view)
+        def match() -> dict[str, float]:
+            with patience() as spent:
+                for row in rows:
+                    row.rules = rules.match(row.view)
+            return spent
 
-        await asyncio.to_thread(match)
+        for pattern, seconds in (await asyncio.to_thread(match)).items():
+            if seconds > REGEX_BATCH:
+                logger.warning("a rule's regular expression is too slow and was left out of part of a batch",
+                               extra={"workspace_id": workspace_id, "pattern": pattern[:200], "seconds": round(seconds, 1)})
         rows.sort(key=lambda r: r.event.t)
         for start in range(0, len(rows), 500):
             some = rows[start:start + 500]

@@ -1,8 +1,10 @@
 """The SIEM over HTTP: who may send, search and change, and what each answer holds."""
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
+import time
 
 import pytest
 
@@ -314,3 +316,18 @@ async def test_one_workspace_never_sees_or_changes_anothers(owner, people):
     assert (await send(olga, ATTACK)).json()["alerts"] == 3                     # her own, from nothing
     assert (await owner.get("/api/search")).json()["total"] == 13
     assert PASSWORD
+
+
+async def test_trying_a_slow_rule_does_not_stop_the_server(owner):
+    """It used to run where every request is answered, a twentieth of a second for each event."""
+    slow = "evil " + "a" * 2_000 + "!"
+    await send(owner, "\n".join(f"{stamp(now_ms() / 1000 - 1_798_538_400 - 60)} web-01 app: {slow} {n}" for n in range(400)))
+    rule = {"title": "Slow", "query": "evil message:/(a|a)+$|(b+)+c/", "level": "low"}
+    trying = asyncio.create_task(owner.post("/api/rules/try", json=rule))
+    waits = []
+    while not trying.done():
+        began = time.perf_counter()
+        await asyncio.sleep(0.01)
+        waits.append(time.perf_counter() - began)
+    assert (await trying).status_code == 200
+    assert max(waits) < 1, "nothing else was answered for " + str(round(max(waits), 1)) + " s"

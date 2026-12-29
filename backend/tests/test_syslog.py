@@ -13,14 +13,18 @@ from app import syslog
 class Server:
     def __init__(self, status: int = 200) -> None:
         self.status, self.events, self.tokens = status, [], set()
+        self.most = 10**9              # events it takes in one request
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.tokens.add(request.headers["authorization"])
         if self.status == 200:
-            decoder, text, at = json.JSONDecoder(), request.content.decode(), 0
+            decoder, text, at, events = json.JSONDecoder(), request.content.decode(), 0, []
             while at < len(text):
                 event, at = decoder.raw_decode(text, at)
-                self.events.append(event)
+                events.append(event)
+            if len(events) > self.most:
+                return httpx.Response(413)
+            self.events += events
         return httpx.Response(self.status, json={"text": "x", "code": 0})
 
 
@@ -64,12 +68,39 @@ async def test_lines_wait_for_a_server_that_is_away(monkeypatch):
 
 
 async def test_a_full_queue_lets_the_oldest_go_and_a_refused_batch_does_not_block(monkeypatch):
-    monkeypatch.setattr(syslog, "KEEP", 3)
     fwd = forwarder(Server(400))
-    for n in range(5):
+    fwd.add(b"line 0", "h")
+    monkeypatch.setattr(syslog, "KEEP_BYTES", fwd.held * 3 + 8)
+    for n in range(1, 5):
         fwd.add(b"line %d" % n, "h")
-    assert fwd.lost == 2 and "line 2" in fwd.lines[0]
-    assert await fwd.send() and not fwd.lines and fwd.lost == 5
+    assert fwd.lost == 2 and b"line 2" in fwd.lines[0] and fwd.held == sum(map(len, fwd.lines))
+    assert await fwd.send() and not fwd.lines and fwd.lost == 5 and fwd.held == 0
+
+
+async def test_long_lines_go_in_smaller_requests(monkeypatch):
+    """A thousand long lines made a request the server refuses for its size, and were sent again for ever."""
+    server = Server()
+    fwd = forwarder(server)
+    for n in range(1_200):
+        fwd.add(b"%d " % n + b"\x01" * 20_000, "h")          # a control character takes six bytes in JSON
+    sizes = []
+    while fwd.lines:
+        before = fwd.held
+        assert await fwd.send()
+        sizes.append(before - fwd.held)
+    assert max(sizes) <= syslog.BATCH_BYTES and len(server.events) + fwd.lost == 1_200
+    assert max(len(e["event"]) for e in server.events) <= syslog.MAX_LINE
+
+
+async def test_a_batch_a_proxy_finds_too_large_is_halved_until_it_fits():
+    server = Server()
+    fwd = forwarder(server)
+    for n in range(8):
+        fwd.add(b"line %d" % n, "h")
+    server.most = 3
+    for _ in range(12):
+        await fwd.send()
+    assert not fwd.lines and not fwd.lost and [e["event"] for e in server.events] == [f"line {n}" for n in range(8)]
 
 
 async def test_the_loop_sends_what_arrives(monkeypatch):

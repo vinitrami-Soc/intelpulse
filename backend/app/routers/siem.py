@@ -177,12 +177,12 @@ async def _collect(request: Request, db: AsyncSession, *, raw: bool) -> JSONResp
 
 # -- searching --------------------------------------------------------------------------------------
 Text = Annotated[str, Query(max_length=4_000)]
-Millis = Annotated[int | None, Query(ge=0, le=7_258_118_400_000)]
+END_OF_TIME = 7_258_118_400_000        # the year 2200, in milliseconds
 
 
 @router.get("/search")
-async def search_events(q: Text = "", start: Annotated[int | None, Query(alias="from", ge=0)] = None,
-                        end: Annotated[int | None, Query(alias="to", ge=0)] = None, hours: int = Query(24, ge=1, le=8_784),
+async def search_events(q: Text = "", start: Annotated[int | None, Query(alias="from", ge=0, le=END_OF_TIME)] = None,
+                        end: Annotated[int | None, Query(alias="to", ge=0, le=END_OF_TIME)] = None, hours: int = Query(24, ge=1, le=8_784),
                         limit: int = Query(50, ge=1, le=500), before: str = Query("", max_length=60, pattern=r"^(\d+\.\d+)?$"),
                         actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """Search events by time (epoch milliseconds, or the last `hours`), newest first: the events, how

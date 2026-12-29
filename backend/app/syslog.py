@@ -15,14 +15,16 @@ import logging
 import re
 import time
 from collections import deque
+from itertools import islice
 
 import httpx
 
 logger = logging.getLogger("intelpulse.syslog")
 
-MAX_LINE = 16_384
+MAX_LINE = 8_192          # as much of a line as the server keeps
 BATCH = 1_000
-KEEP = 100_000            # lines held while the server is away
+BATCH_BYTES = 3_000_000   # under the 5 MB the server takes in one request
+KEEP_BYTES = 64_000_000   # held while the server is away
 EVERY = 1.0               # seconds a line waits, at most, for others to share its request
 IDLE = 600                # seconds a silent TCP sender keeps its connection
 CONNECTIONS = 500
@@ -35,7 +37,9 @@ class Forwarder:
         self.url = url.rstrip("/") + "/services/collector/event"
         self.client = client or httpx.AsyncClient(timeout=30)
         self.headers = {"Authorization": f"Splunk {token}"}
-        self.lines: deque[str] = deque()
+        self.lines: deque[bytes] = deque()
+        self.held = 0
+        self.most = BATCH
         self.lost = 0
         self.sent = 0
         self.ready = asyncio.Event()
@@ -44,32 +48,47 @@ class Forwarder:
         text = line[:MAX_LINE].decode("utf-8", "replace").strip("\r\n\x00 ")
         if not text:
             return
-        if len(self.lines) >= KEEP:
-            self.lines.popleft()          # the newest matter more than the oldest
+        made = json.dumps({"event": text, "host": sender, "time": round(time.time(), 3)}, ensure_ascii=False).encode("utf-8", "replace")
+        self.lines.append(made)
+        self.held += len(made)
+        while self.held > KEEP_BYTES:
+            self._drop()                  # the newest matter more than the oldest
             self.lost += 1
-        self.lines.append(json.dumps({"event": text, "host": sender, "time": round(time.time(), 3)}))
         self.ready.set()
+
+    def _drop(self) -> None:
+        self.held -= len(self.lines.popleft())
 
     async def send(self) -> bool:
         """One batch; False when the server did not take it, which leaves it queued."""
-        batch = [self.lines[n] for n in range(min(BATCH, len(self.lines)))]
+        batch, size = [], 0
+        for line in islice(self.lines, self.most):
+            size += len(line)
+            if batch and size > BATCH_BYTES:
+                break
+            batch.append(line)
         if not batch:
             return True
         try:
-            answer = await self.client.post(self.url, content="".join(batch), headers=self.headers)
+            answer = await self.client.post(self.url, content=b"".join(batch), headers=self.headers)
         except httpx.HTTPError as exc:
             logger.warning("the server cannot be reached (%s): %d lines waiting", type(exc).__name__, len(self.lines))
             return False
-        if answer.status_code >= 400 and answer.status_code != 400:
+        if answer.status_code == 413 and len(batch) > 1:      # a proxy in front of it may take less than it does
+            self.most = len(batch) // 2
+            return True
+        if answer.status_code >= 400 and answer.status_code not in (400, 413):
             logger.warning("the server answered %d: %s", answer.status_code, answer.text[:200])
             return False
-        if answer.status_code == 400:     # it will never take these: keeping them would stop everything behind them
+        self.most = BATCH
+        if answer.status_code >= 400:     # it will never take these: keeping them would stop everything behind them
             logger.error("the server refused %d lines: %s", len(batch), answer.text[:200])
             self.lost += len(batch)
         else:
             self.sent += len(batch)
-        for _ in batch:
-            self.lines.popleft()
+        for line in batch:
+            if self.lines and self.lines[0] is line:      # unless the queue filled up meanwhile and let it go
+                self._drop()
         return True
 
     async def run(self) -> None:
@@ -78,7 +97,7 @@ class Forwarder:
             await self.ready.wait()
             await asyncio.sleep(wait)
             ok = await self.send()
-            wait = 0 if ok and len(self.lines) >= BATCH else EVERY if ok else min(max(wait, EVERY) * 2, 60)
+            wait = 0 if ok and (len(self.lines) >= BATCH or self.held > BATCH_BYTES or self.most < BATCH) else EVERY if ok else min(max(wait, EVERY) * 2, 60)
             if self.lost:
                 logger.warning("%d lines were lost: the queue was full or the server refused them", self.lost)
                 self.lost = 0

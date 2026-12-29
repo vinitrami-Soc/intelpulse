@@ -12,11 +12,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import Float, and_, case, cast, false, func, not_, or_, true
+from sqlalchemy import Float, and_, case, cast, false, func, not_, or_, text, true
 from sqlalchemy.dialects.postgresql import CIDR, INET
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
 from ..models import LogEvent
+from ..platform.errors import ApiError
 from .query import Node, QueryError, address, fold, network, number, pattern_parts, regex_found, regex_source
 
 # fields with a column of their own, already lower-cased and indexed
@@ -25,6 +28,7 @@ COLUMNS = {
     "event.outcome": LogEvent.outcome, "host.name": LogEvent.host, "user.name": LogEvent.user,
     "source.ip": LogEvent.src_ip, "destination.ip": LogEvent.dst_ip,
 }
+SECONDS = 15                # a search that takes longer is stopped
 SIZES = {name: column.type.length for name, column in COLUMNS.items()}
 _IP = frozenset({"source.ip", "destination.ip"})
 _NAME = re.compile(r"[A-Za-z_@][A-Za-z0-9_.@-]{0,119}")
@@ -134,3 +138,16 @@ def as_number(field: str, dialect: str) -> ColumnElement:
     if dialect != "postgresql":
         return func.as_number(value)
     return case((value.op("~")(_NUMBER), cast(value, Float)), else_=None)
+
+
+async def bounded(db: AsyncSession, statement) -> Any:
+    """Run a search under a time limit, and say so in words when it runs out."""
+    if db.bind.dialect.name == "postgresql":
+        await db.execute(text(f"SET LOCAL statement_timeout = {SECONDS * 1000}"))
+    try:
+        return await db.execute(statement)
+    except DBAPIError as exc:
+        if "statement timeout" in str(exc.orig) or "canceling" in str(exc.orig):
+            raise ApiError(422, "slow", f"this search took more than {SECONDS} seconds: "
+                                        "make the time range shorter, or start with a host, a user or an address") from exc
+        raise
