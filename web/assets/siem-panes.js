@@ -231,7 +231,7 @@
           kpi("i-bell", "Open alerts", number(total), urgent ? plural(urgent, "is", "are") + " critical or high" : "none critical or high") +
           kpi("i-layers", "Events", compact(o.events), whole(o.events_before) ? "the " + lookbehind(o.hours) + " before: " + compact(o.events_before) : "in " + lookbehind(o.hours), change(o.events, o.events_before)) +
           kpi("i-clock", "Time to pick up", o.median_ack_ms === null ? "n/a" : span(o.median_ack_ms), o.median_close_ms === null ? "median; none closed yet" : "median; " + span(o.median_close_ms) + " to close") +
-          kpi("i-server", "Log sources", number(o.sources), quietOnes ? plural(quietOnes, "has", "have") + " gone quiet" : "all sending", quietOnes ? '<a class="chip down" href="#/console/logs">look</a>' : "");
+          kpi("i-server", "Log sources", number(o.sources), quietOnes ? '<a href="#/console/logs">' + plural(quietOnes, "has", "have") + " gone quiet</a>" : "all sending");
         columns($("#ov-alerts", root), { from: o.from, to: o.to, step: o.step, rows: o.alert_bars, keys: LEVEL_KEYS, height: 150,
           label: plural(o.alerts, "new alert") + " in " + lookbehind(o.hours) });
         columns($("#ov-events", root), { from: o.from, to: o.to, step: o.step, rows: volumeRows(o.volume), keys: VOLUME_KEYS, height: 96,

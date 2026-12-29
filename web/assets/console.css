@@ -110,7 +110,7 @@
 .panel-row.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .kpi .kpi-foot { min-height: 22px; }
 .chip.flat { background: var(--ground-2); color: var(--ink-3); }
-a.chip { text-decoration: none; }
+.kpi-foot a { color: var(--flame-deep); text-underline-offset: 3px; }
 .fig { text-align: right !important; }
 
 /* ───────────────────────────────────────────── levels: one colour each, wherever a level is drawn */
@@ -465,8 +465,8 @@ mark { background: var(--flame-wash); color: var(--flame-ink-2); border-radius: 
   .facets .out { opacity: 1; }
   .ev summary { padding-block: 12px; }
   .al-pick { width: 44px; }
-  .al > a, a.chip { min-height: 44px; }
-  a.chip { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .al > a { min-height: 44px; }
+  .kpi-foot a { min-height: 44px; display: inline-flex; align-items: center; }
   .al .al-pick + a { padding-left: 46px; }
   .story a, .tally a, .risk .ent, .panel-head .wb-link, .raid-found a { min-height: 44px; display: inline-flex; align-items: center; }
   .ev-fields dd { align-items: center; }

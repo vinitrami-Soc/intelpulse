@@ -601,13 +601,17 @@
   function exact(value) {
     if (/^(?!:)[A-Za-z0-9_.@:\\-]+$/.test(value) && !/^(and|or|not)$/i.test(value)) return value;
     if (value.endsWith("\\")) return "/^" + Array.from(value, (c) => (c === "/" ? "\\/" : c === "\n" ? "\\n" : escaped(c))).join("") + "$/";
-    return "\"" + value.split("\"").join("\\\"") + "\"";
+    return quoted(value);
   }
+  /* The query language knows one escape inside quotes, \", so that a Windows path is typed as it is. A
+     backslash is therefore never doubled; what ends in one is written as an expression instead. */
+  function quoted(text) { return "\"" + Array.from(text, (c) => (c === "\"" ? "\\\"" : c)).join("") + "\""; }
 
   /* A tree as the query that means it, so a rule can be read, and opened in the search. */
-  const asRegex = (text) => "/" + text.replace(/\//g, "\\/") + "/";
+  const asRegex = (text) => "/" + text.replace(/\\[^]|\//g, (c) => (c === "/" ? "\\/" : c)) + "/";      // one already escaped stays as it is
   function likeQuery(field, pattern) {
     const parts = patternParts(pattern);
+    if (parts.every((p) => p === null)) return field + ":*";
     const word = parts.map((p) => (p === null ? "*" : p === "" ? "?" : p)).join("");
     const plain = parts.every((p) => p === null || !/[*?]/.test(p)) && parts.some((p) => p === null || p === "");
     if (plain && /^[^\s()"|,]+$/.test(word) && word !== "*" && !/^[/<>]/.test(word) && !CIDR.test(word)) return field + ":" + word;
@@ -624,7 +628,8 @@
     if (node.not) return "not " + write(node.not, true);
     if (has(node, "text")) {
       const parts = patternParts(node.text);
-      if (parts.length === 3 && parts[0] === null && parts[2] === null && parts[1] && !parts[1].endsWith("\\")) return "\"" + parts[1].replace(/"/g, "\\\"") + "\"";
+      if (parts.length === 3 && parts[0] === null && parts[2] === null && parts[1] && !parts[1].endsWith("\\")) return quoted(parts[1]);
+      if (parts.every((p) => p === null)) return "*";
       return likeQuery("message", node.text);
     }
     if (node.exists) return node.f + ":*";

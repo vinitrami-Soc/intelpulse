@@ -151,7 +151,7 @@ async function sweep(where, part, parts) {
        evaluate resolves, and a count taken after it would already include it. */
     const poppedBefore = popped;
     const shot = await page.evaluate(async (index) => {
-      const el = window.__probe.list()[index];
+      let el = window.__probe.list()[index];
       if (!el) return null;
       const label = window.__probe.label(el);
       /* Up to three tries. The page can still be settling (a web font swapping
@@ -175,6 +175,8 @@ async function sweep(where, part, parts) {
         }
       }
       for (let attempt = 0; attempt < 3; attempt++) {
+        /* a section that was drawn again while we waited has a new control in the old one's place */
+        if (!el.isConnected) el = window.__probe.list().find((one) => window.__probe.label(one) === label) || el;
         el.scrollIntoView({ block: "center", behavior: "instant" });
         /* A control pinned to the viewport (the brand, the theme button) does
            not move the page when scrolled into view. Leave the page off the
@@ -185,7 +187,7 @@ async function sweep(where, part, parts) {
         await new Promise((r) => setTimeout(r, 140));
         box = el.getBoundingClientRect();
         const cy = box.top + box.height / 2;
-        if (cy >= 0 && cy <= innerHeight) break;
+        if (el.isConnected && cy >= 0 && cy <= innerHeight) break;
       }
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       const reachable = !!hit && (el.contains(hit) || hit.contains(el));
