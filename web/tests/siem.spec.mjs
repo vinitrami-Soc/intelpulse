@@ -125,8 +125,8 @@ async function search() {
   await page.keyboard.press("Enter");
   check("Enter runs it, and the search is in the address", await until(page, () => /q=user/.test(location.hash)));
   await page.waitForSelector('.facets [data-only="event.dataset"]');
-  const wanted = await page.$eval('.facets [data-only="event.dataset"]', (b) => b.dataset.value);
-  await page.click('.facets [data-only="event.dataset"]');
+  // read and clicked in one step: the answer to Enter may still take the place of the list before it
+  const wanted = await page.$eval('.facets [data-only="event.dataset"]', (b) => { b.click(); return b.dataset.value; });
   await until(page, () => /event\.dataset/.test(document.querySelector("#q-in").value));
   await until(page, (d) => [...document.querySelectorAll(".ev-src")].length > 0 && [...document.querySelectorAll(".ev-src")].every((s) => s.textContent === d), wanted);
   check("a common value narrows it", await page.$$eval(".ev-src", (all, d) => all.length > 0 && all.every((s) => s.textContent === d), wanted), await page.inputValue("#q-in"));
