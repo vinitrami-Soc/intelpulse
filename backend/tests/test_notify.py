@@ -174,7 +174,7 @@ async def test_a_webhook_cannot_reach_inside(owner, monkeypatch, address):
     monkeypatch.setattr("app.net.resolve", inside)
     made = await _add(owner, **HOOK)
     answer = (await owner.post(f"/api/notifiers/{made['id']}/test")).json()
-    assert answer["arrived"] is False and "soar.example.com" in answer["error"]
+    assert answer == {"arrived": False, "error": f"soar.example.com resolved to non-routable address {address}"}
 
 
 async def test_a_redirect_is_not_followed(owner, outside):
