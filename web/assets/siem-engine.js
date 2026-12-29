@@ -595,8 +595,14 @@
     return node;
   }
 
-  /* A value as a query writes it, quoted when it has to be. */
-  const exact = (value) => (/^[A-Za-z0-9_.@:-]+$/.test(value) && !/^(and|or|not)$/i.test(value) ? value : "\"" + value.replace(/"/g, "\\\"") + "\"");
+  /* A value as a query writes it: bare when it can be, or quoted. Inside quotes a backslash is a
+     backslash, so Windows paths can be pasted, and only \" is special. A value that ends in one
+     would take the closing quote with it, so that one is written as the expression that is it. */
+  function exact(value) {
+    if (/^(?!:)[A-Za-z0-9_.@:\\-]+$/.test(value) && !/^(and|or|not)$/i.test(value)) return value;
+    if (value.endsWith("\\")) return "/^" + Array.from(value, (c) => (c === "/" ? "\\/" : c === "\n" ? "\\n" : escaped(c))).join("") + "$/";
+    return "\"" + value.split("\"").join("\\\"") + "\"";
+  }
 
   /* ═══════════════════════════════════════════════════ events ═══ */
   const MAX_LINE = 8192, MAX_FIELDS = 200, MAX_VALUE = 8192, MAX_KEY = 120, MAX_NESTING = 8, DAY_MS = 86400000;

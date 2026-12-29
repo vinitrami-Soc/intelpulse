@@ -56,6 +56,18 @@ function sameAnswers(list, over) {
 test("every query is read alike, finds the same events, or is refused with the same words", () => sameAnswers(parity.queries, views.slice(0, parity.over)));
 test("every regular expression means the same", () => sameAnswers(parity.patterns, parity.values));
 
+test("a value written into a query finds itself and nothing else", () => {
+  const parts = ["C:\\", "\\", "\\\\srv\\", "\"", "a", " b ", "*", "?", "/", "(", "|", "and", "é", "😀", "\n", ".", "$", "^", "[", "%", ":", "::", "10.0.0.0/8", ">5"];
+  const rng = (() => { let a = 7; return () => { a = (a * 48271) % 2147483647; return a / 2147483647; }; })();
+  const values = ["C:\\temp\\", "C:\\Program Files\\", "and", "say \"hi\"", "a\\\"b", "/x/", "x\\"].concat(Array.from({ length: 3000 }, () =>
+    Array.from({ length: 1 + Math.floor(rng() * 5) }, () => parts[Math.floor(rng() * parts.length)]).join("")));
+  values.forEach((value) => {
+    const test_ = E.compileTest(E.parseQuery("x:" + E.exact(value)).where);
+    assert.ok(test_({ x: value }), JSON.stringify(value) + " is not found by " + E.exact(value));
+    assert.ok(!test_({ x: value + "z" }) && !test_({ x: "z" + value }), E.exact(value) + " finds more than " + JSON.stringify(value));
+  });
+});
+
 test("every rule makes the same alerts of the same logs", () => {
   different(parity.cases, ([timed, alerts]) => {
     const events = timed.map(([at, record]) => { const event = E.parse(record, at); return { t: event.t, view: E.view(event) }; });
