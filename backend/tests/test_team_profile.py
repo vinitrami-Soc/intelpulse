@@ -93,6 +93,15 @@ async def test_a_reset_password_ends_their_sessions_and_must_be_changed(team, pe
     assert signed.status_code == 200 and signed.json()["user"]["must_change_password"] is True
 
 
+async def test_nobody_sets_their_own_password_without_the_current_one(team, people):
+    """The profile asks for it; the team's route used to let an admin past, and a stolen session with them."""
+    ada, _, _ = team
+    refused = await ada.patch(f"/api/users/{await _id('ada')}", json={"password": NEW_PASSWORD})
+    assert refused.status_code == 403 and "profile" in refused.json()["detail"]
+    assert (await ada.get("/api/profile")).status_code == 200
+    assert (await people._client().post("/api/session", json={"username": "ada", "password": NEW_PASSWORD})).status_code == 401
+
+
 async def test_only_the_owner_sets_an_admins_password_or_touches_the_owner(team):
     ada, adam, _bea = team
     await adam.post("/api/users", json={"username": "abe", "role": "admin", "password": PASSWORD})

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..models import SERVER
 from ..platform import audit, server_settings
 from ..platform import settings_store as store
@@ -30,7 +30,7 @@ class ServerUpdate(BaseModel):
 
 @router.get("/server")
 async def read_server(_owner: Actor = Depends(require_session_owner),
-                      db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                      db: AsyncSession = DB) -> dict[str, Any]:
     """Whether sign-up is open, the daily cap of new workspaces and today's count, and how many
     workspaces and accounts the server holds. Nothing of any workspace's cases."""
     return await server_settings.describe(db)
@@ -38,7 +38,7 @@ async def read_server(_owner: Actor = Depends(require_session_owner),
 
 @router.patch("/server")
 async def update_server(body: ServerUpdate, actor: Actor = Depends(require_session_owner),
-                        db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                        db: AsyncSession = DB) -> dict[str, Any]:
     given = body.model_dump(include=body.model_fields_set, exclude_none=True)
     if not given:
         raise ApiError(422, "invalid", "nothing to change: send signup, signup_daily_cap, triage_daily_budget or event_daily_budget")

@@ -243,15 +243,13 @@ async def overview(db: AsyncSession, workspace_id: int, *, hours: int) -> dict[s
     now = now_ms()
     start, span = now - hours * HOUR, hours * HOUR
 
-    async def count(low: int, high: int) -> tuple[int, int]:
-        events = (await db.execute(select(func.count()).select_from(LogEvent).where(
-            LogEvent.workspace_id == workspace_id, LogEvent.t >= low, LogEvent.t < high))).scalar_one()
-        alerts = (await db.execute(select(func.count()).select_from(Alert).where(
+    async def alerts_from(low: int, high: int) -> int:
+        return (await db.execute(select(func.count()).select_from(Alert).where(
             Alert.workspace_id == workspace_id, Alert.first >= low, Alert.first < high))).scalar_one()
-        return events, alerts
 
-    events, alerts = await count(start, now + HOUR)
-    events_before, alerts_before = await count(start - span, start)
+    alerts, alerts_before = await alerts_from(start, now + HOUR), await alerts_from(start - span, start)
+    events_before = (await db.execute(select(func.count()).select_from(LogEvent).where(
+        LogEvent.workspace_id == workspace_id, LogEvent.t >= start - span, LogEvent.t < start))).scalar_one()
     active = dict((await db.execute(select(Alert.level, func.count()).where(
         Alert.workspace_id == workspace_id, Alert.status != "closed").group_by(Alert.level))).all())
     rows = (await db.execute(select(Alert.level, Alert.first, Alert.techniques, Alert.rule_id, Alert.title,
@@ -275,7 +273,7 @@ async def overview(db: AsyncSession, workspace_id: int, *, hours: int) -> dict[s
     sources = await log_sources(db, workspace_id)
     return {
         "hours": hours, "from": start, "to": now, "step": step,
-        "events": events, "events_before": events_before, "alerts": alerts, "alerts_before": alerts_before,
+        "events": sum(n for _, n, _ in volume), "events_before": events_before, "alerts": alerts, "alerts_before": alerts_before,
         "active": {level: active.get(level, 0) for level in reversed(LEVELS)},
         "volume": volume, "alert_bars": [[t, dict(levels)] for t, levels in sorted(bars.items())],
         "techniques": dict(sorted(techniques.items(), key=lambda kv: (-kv[1], kv[0]))),

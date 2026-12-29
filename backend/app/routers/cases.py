@@ -11,12 +11,12 @@ from sqlalchemy import case as when
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..models import SERVER, Alert, AuditLog, Case, CaseInput, IndicatorResult, PushedAlert, User, Workspace
 from ..platform import audit, scope
 from ..platform.auth import Actor
 from ..platform.box import server_box
-from ..platform.deps import require_actor, require_admin, require_member, require_session_admin
+from ..platform.deps import RowId, require_actor, require_admin, require_member, require_session_admin
 from ..platform.errors import ApiError
 from ..schemas import CaseSummary, CaseUpdate
 from ..services import alerts, case_inputs, retention, stix, views, workflow
@@ -39,14 +39,14 @@ async def list_cases(
     status: Literal["new", "in_progress", "closed", "open"] | None = Query(
         None, description="`open` is new or in progress"),
     source: str | None = Query(None, max_length=40),
-    assignee: str | None = Query(None, pattern=r"^(me|none|[1-9][0-9]{0,18})$",
+    assignee: str | None = Query(None, pattern=r"^(me|none|[1-9][0-9]{0,8})$",
                                  description="`me`, `none`, or a member's id"),
     priority: Literal["critical", "high", "medium", "low", "informational"] | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     sort: Literal["new", "priority"] = Query("new", description="newest first, or the most urgent"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> list[CaseSummary]:
     """The workspace's cases, newest first or most urgent first, searched and filtered."""
     query = select(Case).where(Case.workspace_id == actor.workspace_id)
@@ -114,7 +114,7 @@ async def list_cases(
 
 @router.get("/cases/{case_id}")
 async def get_case(
-    case_id: str, actor: Actor = Depends(require_actor), session: AsyncSession = Depends(get_session)
+    case_id: str, actor: Actor = Depends(require_actor), session: AsyncSession = DB
 ) -> dict:
     case = await scope.case_in(session, actor, case_id)
     rows = (
@@ -170,11 +170,12 @@ async def update_case(
     case_id: str,
     body: CaseUpdate,
     actor: Actor = Depends(require_member),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> dict:
     """Move a case along: its status, its assignee, and the reason it was closed."""
     case = await scope.case_in(session, actor, case_id)
-    changes = body.model_dump(include=body.model_fields_set)
+    # null takes the assignee off; for the other two it says nothing
+    changes = {k: v for k, v in body.model_dump(include=body.model_fields_set).items() if v is not None or k == "assignee_id"}
     if not changes:
         raise ApiError(422, "invalid", "nothing to change: send status, assignee_id or closed_reason")
     changed = await workflow.update_case(session, actor, case, changes)
@@ -186,7 +187,7 @@ async def case_report(
     case_id: str,
     fmt: str = Query("markdown", pattern="^(markdown|json)$"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ):
     case = await scope.case_in(session, actor, case_id)
     if fmt == "json":
@@ -196,7 +197,7 @@ async def case_report(
 
 
 @router.get("/cases/{case_id}/stix")
-async def case_stix(case_id: str, actor: Actor = Depends(require_actor), session: AsyncSession = Depends(get_session)) -> JSONResponse:
+async def case_stix(case_id: str, actor: Actor = Depends(require_actor), session: AsyncSession = DB) -> JSONResponse:
     """The case as a STIX 2.1 bundle, for MISP, OpenCTI or another threat-intelligence platform."""
     case = await scope.case_in(session, actor, case_id)
     rows = (await session.execute(select(IndicatorResult).where(IndicatorResult.case_id == case.id).order_by(IndicatorResult.id))).scalars().all()
@@ -221,18 +222,18 @@ class NoteIn(BaseModel):
 
 
 @router.post("/cases/{case_id}/notes", status_code=201)
-async def add_note(case_id: str, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> dict:
+async def add_note(case_id: str, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = DB) -> dict:
     """What you found or did. Sealed on the server, like the case's input."""
     return await workflow.add_note(session, actor, await scope.case_in(session, actor, case_id), body.text)
 
 
 @router.patch("/cases/{case_id}/notes/{note_id}")
-async def edit_note(case_id: str, note_id: int, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> dict:
+async def edit_note(case_id: str, note_id: RowId, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = DB) -> dict:
     return await workflow.edit_note(session, actor, await scope.case_in(session, actor, case_id), note_id, body.text)
 
 
 @router.delete("/cases/{case_id}/notes/{note_id}", status_code=204)
-async def remove_note(case_id: str, note_id: int, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> None:
+async def remove_note(case_id: str, note_id: RowId, actor: Actor = Depends(require_member), session: AsyncSession = DB) -> None:
     """Your own note, or, for an admin, anyone's."""
     await workflow.remove_note(session, actor, await scope.case_in(session, actor, case_id), note_id)
 
@@ -242,7 +243,7 @@ async def raise_ticket(
     case_id: str,
     sink: str = Query(..., pattern="^(jira|servicenow)$"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> dict:
     """Create this case as an issue in the tracker the SOC works in.
 
@@ -266,7 +267,7 @@ async def raise_ticket(
 
 @router.delete("/cases/{case_id}", status_code=204)
 async def delete_case(
-    case_id: str, actor: Actor = Depends(require_admin), session: AsyncSession = Depends(get_session)
+    case_id: str, actor: Actor = Depends(require_admin), session: AsyncSession = DB
 ) -> None:
     await scope.case_in(session, actor, case_id)
     kept = await session.get(CaseInput, case_id)
@@ -282,7 +283,7 @@ async def delete_case(
 
 @router.delete("/cases/{case_id}/input", status_code=204)
 async def delete_case_input(
-    case_id: str, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)
+    case_id: str, actor: Actor = Depends(require_member), session: AsyncSession = DB
 ) -> None:
     """Delete a case's tier 1 now: an analyst their own cases', an admin any. The verdict, the
     indicators and the workflow stay. A held case keeps its input until it is released."""
@@ -297,14 +298,14 @@ async def delete_case_input(
 
 @router.post("/cases/{case_id}/hold")
 async def hold_case(case_id: str, actor: Actor = Depends(require_session_admin),
-                    session: AsyncSession = Depends(get_session)) -> dict:
+                    session: AsyncSession = DB) -> dict:
     """Keep this case's input past the retention days, until it is released."""
     return await _set_hold(session, actor, case_id, True)
 
 
 @router.delete("/cases/{case_id}/hold")
 async def release_case(case_id: str, actor: Actor = Depends(require_session_admin),
-                       session: AsyncSession = Depends(get_session)) -> dict:
+                       session: AsyncSession = DB) -> dict:
     return await _set_hold(session, actor, case_id, False)
 
 
@@ -321,7 +322,7 @@ async def _set_hold(session: AsyncSession, actor: Actor, case_id: str, held: boo
 async def stats(
     days: int = Query(90, ge=1, le=365, description="how many days the trend covers"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> dict:
     """Numbers for the overview, for the caller's workspace: each verdict band by status,
     cases opened and closed per day, and how long closing a case takes."""
@@ -366,7 +367,7 @@ async def audit_log(
     since: datetime | None = None,
     until: datetime | None = None,
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> list[dict]:
     """An analyst sees their own actions, an admin (or a token) the whole workspace, the
     owner the server's records too (setup, feed refreshes, failed sign-ins)."""
@@ -400,7 +401,7 @@ async def audit_log(
 
 
 @router.get("/audit/verify")
-async def verify_audit(actor: Actor = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
+async def verify_audit(actor: Actor = Depends(require_admin), session: AsyncSession = DB) -> dict:
     """Recompute the hash chain. The chain is the whole server's, so only its owner is told which
     records are wrong; another admin learns whether it holds."""
     problems = await audit.verify(session)

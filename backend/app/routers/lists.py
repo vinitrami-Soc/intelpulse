@@ -1,16 +1,16 @@
 """Analyst allow/block lists — local knowledge beats vendor opinion."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..ioc import classify, refang
 from ..models import ListEntry
 from ..platform import audit, scope
 from ..platform.auth import Actor
-from ..platform.deps import require_actor, require_admin
+from ..platform.deps import RowId, require_actor, require_admin
 from ..schemas import ListEntryIn, ListEntryOut
 from ..text import clean_label
 
@@ -21,7 +21,7 @@ router = APIRouter(tags=["lists"])
 async def get_lists(
     list_type: str | None = Query(None, pattern="^(allow|block)$"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> list[ListEntryOut]:
     query = select(ListEntry).where(ListEntry.workspace_id == actor.workspace_id).order_by(ListEntry.created_at.desc())
     if list_type:
@@ -43,7 +43,7 @@ async def get_lists(
 
 @router.post("/lists", response_model=ListEntryOut, status_code=201)
 async def add_list_entry(
-    payload: ListEntryIn, actor: Actor = Depends(require_admin), session: AsyncSession = Depends(get_session)
+    payload: ListEntryIn, actor: Actor = Depends(require_admin), session: AsyncSession = DB
 ) -> ListEntryOut:
     """An override that changes verdicts, so what goes in is checked.
 
@@ -109,9 +109,9 @@ async def add_list_entry(
 @router.delete("/lists/{entry_id}", status_code=204)
 async def delete_list_entry(
     # bounded: a 26-digit id overflowed SQLite's integer and came back as a 500
-    entry_id: int = Path(..., ge=1, le=2**63 - 1),
+    entry_id: RowId,
     actor: Actor = Depends(require_admin),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> None:
     entry = await scope.list_entry_in(session, actor, entry_id)
     await session.execute(delete(ListEntry).where(ListEntry.id == entry_id))

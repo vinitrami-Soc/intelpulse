@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -15,7 +16,6 @@ from ..siem import sql
 from ..siem.query import QueryError, parse
 from .detections import now_ms
 
-COUNT_LIMIT = 100_000       # a total above this is shown as "more than"
 FACET_ROWS = 10_000         # the newest matches the common values are counted over
 SECONDS = 15                # a search that takes longer is stopped
 BUCKETS = 60
@@ -70,28 +70,48 @@ def matching(db: AsyncSession, workspace_id: int, query: str, start: int, end: i
 async def search(db: AsyncSession, workspace_id: int, query: str, *, start: int, end: int, limit: int = 50,
                  before: tuple[int, int] | None = None, details: bool = True) -> dict[str, Any]:
     """The newest matching events. `details` adds the total, the histogram and the common values;
-    a later page (`before`, the last event's time and id) does without them."""
+    a later page (`before`, the last event's time and id) does without them.
+
+    The events are read twice at most, however much is asked: once for the histogram, which is also the
+    total, and once for the newest matches, which hold both the page and the common values."""
     began = time.perf_counter()
     where, stats = matching(db, workspace_id, query, start, end)
-    out: dict[str, Any] = {"from": start, "to": end, "stats": None}
-    if stats:
-        out["stats"] = await figures(db, where, stats)
-    page = where
+    out: dict[str, Any] = {"from": start, "to": end, "stats": await figures(db, where, stats) if stats else None, "events": [], "next": None}
+    newest: ColumnElement[bool] | None = where
+    if details:
+        out["step"], out["histogram"] = await histogram(db, where, start, end)
+        out["total"], out["facets"] = sum(n for _, n, _ in out["histogram"]), {}
+        newest = and_(where, LogEvent.t >= _reaching(out["histogram"], FACET_ROWS, start)) if out["total"] else None
     if before:
         t, last_id = before
-        page = and_(where, or_(LogEvent.t < t, and_(LogEvent.t == t, LogEvent.id < last_id)))
-    rows = [] if stats else (await bounded(db, select(LogEvent).where(page).order_by(LogEvent.t.desc(), LogEvent.id.desc())
-                                           .limit(limit + 1))).scalars().all()
-    out["events"] = [shown(e) for e in rows[:limit]]
-    out["next"] = [rows[limit - 1].t, rows[limit - 1].id] if len(rows) > limit else None
-    if details:
-        some = select(LogEvent.id).where(where).limit(COUNT_LIMIT + 1).subquery()
-        total = (await bounded(db, select(func.count()).select_from(some))).scalar_one()
-        out["total"], out["capped"] = min(total, COUNT_LIMIT), total > COUNT_LIMIT
-        out["step"], out["histogram"] = await histogram(db, where, start, end)
-        out["facets"] = {} if stats else await facets(db, where)
+        newest = and_(where, or_(LogEvent.t < t, and_(LogEvent.t == t, LogEvent.id < last_id)))
+    if not stats and newest is not None:
+        columns = [sql.COLUMNS[name] for name in FACETS] if details else []
+        rows = (await bounded(db, select(LogEvent.id, *columns).where(newest).order_by(LogEvent.t.desc(), LogEvent.id.desc())
+                              .limit(FACET_ROWS if details else limit + 1))).all()
+        page = [row[0] for row in rows[:limit]]
+        found = {e.id: e for e in (await db.execute(select(LogEvent).where(LogEvent.id.in_(page)))).scalars()}
+        out["events"] = [shown(found[i]) for i in page if i in found]
+        out["next"] = [found[page[-1]].t, page[-1]] if len(rows) > limit else None
+        if details:
+            out["facets"] = common(rows)
     out["took_ms"] = round((time.perf_counter() - began) * 1000)
     return out
+
+
+def _reaching(bars: Sequence[Sequence[int]], rows: int, start: int) -> int:
+    """Since when there are at least `rows` matches: the newest of many need not look at the oldest."""
+    for bucket, n, _ in reversed(bars):
+        rows -= n
+        if rows <= 0:
+            return max(start, bucket)
+    return start
+
+
+def common(rows: Sequence[Any], top: int = 6) -> dict[str, list]:
+    """The most common values of the leading fields. A row is an id and then a value for each."""
+    counted = {name: Counter(row[n] for row in rows if row[n]) for n, name in enumerate(FACETS, 1)}
+    return {name: [[v, c] for v, c in sorted(values.items(), key=lambda item: (-item[1], item[0]))[:top]] for name, values in counted.items() if values}
 
 
 async def histogram(db: AsyncSession, where: ColumnElement[bool], start: int, end: int) -> tuple[int, list[list[int]]]:
@@ -103,18 +123,10 @@ async def histogram(db: AsyncSession, where: ColumnElement[bool], start: int, en
     return step, [[int(b), n, flagged] for b, n, flagged in rows]
 
 
-async def facets(db: AsyncSession, where: ColumnElement[bool], names: Sequence[str] = FACETS, top: int = 6) -> dict[str, list]:
-    """The most common values of the leading fields, over the newest matches."""
-    columns = [sql.COLUMNS[name].label(f"f{n}") for n, name in enumerate(names)]
-    recent = select(*columns).where(where).order_by(LogEvent.t.desc()).limit(FACET_ROWS).subquery()
-    found = {}
-    for n, name in enumerate(names):
-        value = recent.c[f"f{n}"]
-        rows = (await bounded(db, select(value, func.count()).where(value.is_not(None), value != "").group_by(value)
-                              .order_by(func.count().desc(), value).limit(top))).all()
-        if rows:
-            found[name] = [[v, c] for v, c in rows]
-    return found
+async def facets(db: AsyncSession, where: ColumnElement[bool]) -> dict[str, list]:
+    """The common values over the newest matches, for a view that does not list them."""
+    return common((await bounded(db, select(LogEvent.id, *(sql.COLUMNS[name] for name in FACETS)).where(where)
+                                 .order_by(LogEvent.t.desc(), LogEvent.id.desc()).limit(FACET_ROWS))).all())
 
 
 async def figures(db: AsyncSession, where: ColumnElement[bool], stats: dict[str, Any]) -> dict[str, Any]:

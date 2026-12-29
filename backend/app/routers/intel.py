@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..cache import cache
-from ..db import get_session
+from ..db import DB
 from ..models import SERVER, CveRecord
 from ..platform import audit
 from ..platform.auth import Actor
@@ -33,7 +33,7 @@ async def refresh_feed(
     feed: str,
     background: BackgroundTasks,
     actor: Actor = Depends(require_owner),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
 ) -> dict:
     """Kick a refresh without Celery — useful for a single-container demo."""
     if feed not in _REFRESHERS:
@@ -50,7 +50,7 @@ async def _run_refresh(feed: str) -> None:
 
 
 @router.get("/intel/cve/{cve_id}")
-async def cve_lookup(cve_id: str, session: AsyncSession = Depends(get_session)) -> dict:
+async def cve_lookup(cve_id: str, session: AsyncSession = DB) -> dict:
     record = await session.get(CveRecord, cve_id.upper())
     if record is None:
         raise HTTPException(

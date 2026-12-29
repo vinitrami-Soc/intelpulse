@@ -171,6 +171,21 @@ error. A webhook can carry a signature ([API.md](API.md#telling-people)).
 | One query | 4,000 characters; a regular expression gets 50 ms an event |
 | One rule | 64 KB of Sigma; a correlation looks back at most 7 days |
 
+### How fast
+
+Measured on Postgres 16 with 4 cores and one server process, with 1.5 million events in the last day (1.5 GB
+with indexes):
+
+| | |
+| --- | --- |
+| Taking logs in, a third of them failed sign-ins and blocked connections | 1,700 events a second |
+| The overview | 0.4 s |
+| A search by user, network or words, 24 hours | 0.3 to 0.4 s |
+| A word that is nowhere, 7 days | 0.2 s |
+| `stats count, dc(user) by src` over 430,000 matches | 0.6 s |
+
+`scripts/load.py` asks the same of your own server.
+
 This is one server with Postgres, and it is meant for a small organisation. If you need several
 collectors, cold storage or a year of logs online, you need a different product.
 

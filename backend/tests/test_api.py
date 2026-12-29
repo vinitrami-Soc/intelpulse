@@ -5,9 +5,15 @@ whatever AbuseIPDB happens to say today.
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import session_scope
 from app.enrichment.base import STATUS_CLEAN, STATUS_OK, Provider, ProviderResult, Relation, Signal
 from app.ioc import Indicator
+from app.models import AuditLog
+from app.routers import intel
 
 
 class StubThreatFox(Provider):
@@ -187,3 +193,27 @@ async def test_audit_trail_records_every_triage(client):
     await client.post("/api/triage", json={"indicators": ["185.220.101.34"]})
     audit = (await client.get("/api/audit")).json()
     assert any(entry["action"] == "triage.completed" for entry in audit)
+
+
+async def test_what_could_not_be_saved_is_not_answered_as_saved(client, monkeypatch):
+    """The transaction ends before the answer is sent. FastAPI's default is the other way round, and a
+    commit that failed (a full disk, a lost connection) had already been answered 201."""
+    async def fail(_self):
+        raise OperationalError("COMMIT", {}, Exception("the disk is full"))
+    client._transport.raise_app_exceptions = False
+    assert (await client.post("/api/lists", json={"value": "a" * 64, "list_type": "block"})).status_code == 201
+    monkeypatch.setattr(AsyncSession, "commit", fail)
+    assert (await client.post("/api/lists", json={"value": "b" * 64, "list_type": "block"})).status_code == 500
+    monkeypatch.undo()
+    assert [e["value"] for e in (await client.get("/api/lists")).json()] == ["a" * 64]
+
+
+async def test_background_work_does_not_hold_the_requests_transaction(client, monkeypatch):
+    """A feed's refresh takes minutes, and the request that asked for it had the audit log's head locked."""
+    seen = []
+    async def refresh():
+        async with session_scope() as db:
+            seen.append((await db.execute(select(AuditLog.action).order_by(AuditLog.id.desc()).limit(1))).scalar_one())
+    monkeypatch.setitem(intel._REFRESHERS, "cisa-kev", refresh)
+    assert (await client.post("/api/intel/feeds/cisa-kev/refresh")).status_code == 202
+    assert seen == ["feed.refresh.requested"]

@@ -16,7 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..platform.auth import Actor
 from ..platform.budget import spend_triage
 from ..platform.deps import require_actor
@@ -39,7 +39,7 @@ async def receive_alert(
     alert: AlertIn,
     response: Response,
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
     _budget: None = Depends(spend_triage),
 ) -> AlertOut:
     """Triage a pushed alert into a case (201), or return the case an earlier push made (200)."""

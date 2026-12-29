@@ -375,7 +375,8 @@ lookalike host, is still refused (`tests/test_behind_a_proxy.py`).
 * **What keeps an account asks for its password.** A new password and a new
   email address (where the reset link goes) both need the current password,
   and wrong guesses slow down as at sign-in, so a stolen session cannot turn
-  itself into the account.
+  itself into the account. The team's route, where an admin sets other people's
+  passwords, refuses their own.
 * **No case in the browser.** On a server the workbench keeps none of the
   workspace's cases in `localStorage`: the case history comes from
   `GET /api/cases` and the "what changed" comparison from the API. Until 2.0 it

@@ -13,7 +13,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..security import limiter
 from . import server_settings
 from .auth import Actor
@@ -28,7 +28,7 @@ def caller_key(actor: Actor) -> str:
     return f"triage-user:{actor.user_id}" if actor.via == "session" else f"triage-token:{actor.token_id}"
 
 
-async def spend_triage(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> None:
+async def spend_triage(actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> None:
     """A dependency: refuse with 429 when the caller or its workspace is out of triages, else count one."""
     if not settings.rate_limit_enabled:
         return

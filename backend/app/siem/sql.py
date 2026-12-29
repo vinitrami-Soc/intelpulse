@@ -106,9 +106,14 @@ def where(node: Node, dialect: str) -> ColumnElement[bool]:
             return func.left(value_of(field), 4_096).op("~")(regex_source(node["re"]))
         return func.re_found(node["re"], value_of(field)) == 1
     if "cidr" in node:
-        if not postgres:
-            return func.ip_in(value_of(field), node["cidr"]) == 1
         net = network(node["cidr"])
+        # an address in 203.0.113.0/24 starts with "203.0.113.": an index finds those, and only they are worked out
+        near = true()
+        if net is not None and net.version == 4 and net.prefixlen >= 8:
+            octets = str(net.network_address).split(".")[:net.prefixlen // 8]
+            near = like(folded(field, dialect), ".".join(octets) + (".*" if len(octets) < 4 else ""))
+        if not postgres:
+            return and_(near, func.ip_in(value_of(field), node["cidr"]) == 1)
         if net is not None and net.version == 6:
             if field not in _IP:
                 raise QueryError("an IPv6 network can be searched for in source.ip and destination.ip only")
@@ -116,7 +121,7 @@ def where(node: Node, dialect: str) -> ColumnElement[bool]:
         else:
             shape = value_of(field).op("~")(_IPV4)
         # case, because Postgres may otherwise cast before it checks
-        return case((shape, cast(value_of(field), INET).op("<<=", is_comparison=True)(cast(node["cidr"], CIDR))), else_=false())
+        return and_(near, case((shape, cast(value_of(field), INET).op("<<=", is_comparison=True)(cast(node["cidr"], CIDR))), else_=false()))
     for op, compare in (("gt", "__gt__"), ("gte", "__ge__"), ("lt", "__lt__"), ("lte", "__le__")):
         if op in node:
             return getattr(as_number(field, dialect), compare)(float(node[op]))

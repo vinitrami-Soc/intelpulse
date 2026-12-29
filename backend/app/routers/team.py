@@ -9,16 +9,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..models import ApiToken, Case, CaseTicket, Invite, User
 from ..platform import audit, auth
 from ..platform.auth import Actor
-from ..platform.deps import require_member, require_session_admin
+from ..platform.deps import RowId, require_member, require_session_admin
 from ..platform.errors import ApiError
 from ..text import clean_label
 
@@ -71,7 +71,7 @@ async def _other_active_admins(db: AsyncSession, user: User) -> int:
 
 
 @router.get("/users")
-async def list_members(actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> list[dict]:
+async def list_members(actor: Actor = Depends(require_member), db: AsyncSession = DB) -> list[dict]:
     """Every member of the workspace (an analyst needs them to assign a case)."""
     users = (await db.execute(
         select(User).where(User.workspace_id == actor.workspace_id).order_by(User.username)
@@ -81,7 +81,7 @@ async def list_members(actor: Actor = Depends(require_member), db: AsyncSession 
 
 @router.post("/users", status_code=201)
 async def add_member(body: MemberIn, actor: Actor = Depends(require_session_admin),
-                     db: AsyncSession = Depends(get_session)) -> dict:
+                     db: AsyncSession = DB) -> dict:
     try:
         user = await auth.create_user(db, body.username.strip().lower(), body.password, role=body.role,
                                       workspace_id=actor.workspace_id,
@@ -95,9 +95,9 @@ async def add_member(body: MemberIn, actor: Actor = Depends(require_session_admi
 
 
 @router.patch("/users/{user_id}")
-async def update_member(body: MemberUpdate, user_id: int = Path(..., ge=1, le=2**63 - 1),
+async def update_member(body: MemberUpdate, user_id: RowId,
                         actor: Actor = Depends(require_session_admin),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+                        db: AsyncSession = DB) -> dict:
     user = await _in_workspace(db, actor, user_id)
     given = body.model_dump(include=body.model_fields_set)
     if not given:
@@ -106,7 +106,10 @@ async def update_member(body: MemberUpdate, user_id: int = Path(..., ge=1, le=2*
         raise ApiError(403, "forbidden", "only the owner changes the owner's account")
     if user.id == actor.user_id and ({"role", "disabled"} & given.keys()):
         raise ApiError(403, "forbidden", "you cannot change your own role or disable yourself")
-    if "password" in given and user.role == "admin" and user.id != actor.user_id and not actor.owner:
+    if "password" in given and user.id == actor.user_id:
+        # or whoever holds a stolen session could make the account theirs
+        raise ApiError(403, "forbidden", "change your own password in your profile, where the current one is asked for")
+    if "password" in given and user.role == "admin" and not actor.owner:
         raise ApiError(403, "forbidden", "only the owner sets an admin's password")
     if user.owner and given.get("role") == "analyst":
         raise ApiError(403, "forbidden", "the owner stays an admin")
@@ -145,8 +148,8 @@ async def update_member(body: MemberUpdate, user_id: int = Path(..., ge=1, le=2*
 
 
 @router.delete("/users/{user_id}", status_code=204)
-async def remove_member(user_id: int = Path(..., ge=1, le=2**63 - 1), actor: Actor = Depends(require_session_admin),
-                        db: AsyncSession = Depends(get_session)) -> None:
+async def remove_member(user_id: RowId, actor: Actor = Depends(require_session_admin),
+                        db: AsyncSession = DB) -> None:
     """The account goes; their cases and audit records stay (a case's creator and assignee become nobody)."""
     user = await _in_workspace(db, actor, user_id)
     if user.owner:

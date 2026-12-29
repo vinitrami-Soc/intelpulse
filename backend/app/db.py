@@ -12,6 +12,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from fastapi import Depends
 from sqlalchemy import Connection, event, inspect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -105,6 +106,11 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency."""
     async with session_scope() as session:
         yield session
+
+
+# A route's session: `db: AsyncSession = DB`. "function" commits when the route returns, before the answer
+# is sent. Left to itself FastAPI commits after the answer and after any background task: a commit that
+# failed had already been answered "saved", and a feed's refresh kept the audit log locked until it ended.
+DB = Depends(get_session, scope="function")

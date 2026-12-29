@@ -314,7 +314,7 @@
       out.events = page.map(shownEvent);
       out.next = left.length > limit ? [page[page.length - 1].t, page[page.length - 1].id] : null;
       if (!params.before) {
-        out.total = rows.length; out.capped = false;
+        out.total = rows.length;
         [out.step, out.histogram] = histogram(rows, start, end);
         out.facets = query.stats ? {} : facets(rows);
       }

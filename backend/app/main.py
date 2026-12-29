@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from . import web
 from .cache import cache
@@ -162,6 +163,12 @@ def create_app() -> FastAPI:
     async def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"error": exc.error, "detail": exc.detail, **exc.extra},
                             headers=exc.headers)
+
+    @app.exception_handler(DataError)
+    async def _cannot_be_stored(_request: Request, exc: DataError) -> JSONResponse:
+        """The database's own refusal: a zero byte in text, a number wider than its column."""
+        logger.warning("a value in the request cannot be stored: %s", type(exc.orig.__cause__).__name__ if exc.orig else "")
+        return JSONResponse(status_code=422, content={"error": "invalid", "detail": "a value in the request cannot be stored"})
 
     # Every refusal the API can make, in the contract: schema fuzzing flagged
     # 401/403/404/413/415/429 as undocumented.

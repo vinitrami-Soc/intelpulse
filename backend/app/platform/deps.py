@@ -14,14 +14,19 @@ from __future__ import annotations
 
 import hmac
 import logging
+from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Path, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from . import auth
 from .auth import Actor
 from .errors import ApiError
+
+# A row's id in a path, no larger than its column: Postgres refuses a larger one with an error of its own.
+RowId = Annotated[int, Path(ge=1, le=2**31 - 1)]
+BigRowId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +102,7 @@ def endpoint_name(request: Request) -> str:
     return f"{endpoint.__module__}.{endpoint.__name__}" if endpoint else ""
 
 
-async def require_actor(request: Request, db: AsyncSession = Depends(get_session)) -> Actor:
+async def require_actor(request: Request, db: AsyncSession = DB) -> Actor:
     """Any verified caller whose credential reaches this route; CSRF checked for a session."""
     actor: Actor | None = getattr(request.state, "actor", None)
     if actor is None:
