@@ -7,6 +7,19 @@ JSON report are the public interface.
 
 ## [Unreleased]
 
+### Added
+
+- **A SIEM engine** (`backend/app/siem`), the core of 3.0:
+  - Reads 21 kinds of log: OpenSSH, sudo, PAM, cron, auditd, UFW and iptables, nginx and Apache,
+    Windows Security, Sysmon, PowerShell and Defender, AWS CloudTrail, Okta, Microsoft Entra ID,
+    Suricata, Zeek, Kubernetes, Cisco ASA, FortiGate, CEF, LEEF, and any JSON or syslog. The parsers
+    are data (`content/parsers.yml`).
+  - One query language for search, rules and exceptions, with figures: `outcome:failure | stats
+    count, dc(user) by src`.
+  - 66 detections in Sigma for 73 ATT&CK techniques, 16 of them correlations, each proven by raw
+    logs it must catch and logs it must not. Community rules load too: 3,460 of SigmaHQ's 3,807,
+    which catch 465 of its 470 recorded attacks (`scripts/sigma_check.py`).
+
 ### Changed
 
 - ATT&CK is Enterprise 20.2, from one table generated from MITRE's release

@@ -1,0 +1,99 @@
+title: SQL injection attempt
+name: web_sql_injection
+description: A request carried SQL where a value belongs.
+level: medium
+tags: [attack.t1190]
+logsource: {category: web}
+detection:
+  selection:
+    url.original|re: '(?:%27|''|%22|\)|\b\d+)(?:\s|%20|\+|/\*.*?\*/)*(?:or|and|union|having)(?:\s|%20|\+|/\*.*?\*/)+(?:all(?:\s|%20|\+)+)?(?:select|\d+\s*(?:=|%3D)|%27|''|sleep|benchmark)|(?:sleep|benchmark|pg_sleep|waitfor(?:%20|\+|\s)delay)\s*(?:\(|%28)|information_schema|xp_cmdshell|union(?:%20|\+|\s)+(?:all(?:%20|\+|\s)+)?select'
+  tool:
+    user_agent.original|contains: [sqlmap, havij]
+  condition: selection or tool
+intelpulse:
+  group_by: [source.ip, host.name]
+  respond:
+    - See which requests answered 200, and how large the answers were. A big one may be data leaving.
+    - Block the address, and test the page yourself.
+---
+title: Path traversal attempt
+name: web_path_traversal
+description: A request tried to climb out of the web folder to read a system file.
+level: medium
+tags: [attack.t1190, attack.t1083]
+logsource: {category: web}
+detection:
+  climb:
+    url.original|re: '(?:\.\.|%2e%2e|%252e%252e|\.%2e|%2e\.)(?:/|%2f|%5c|\\|%252f)'
+  target:
+    url.original|contains: ['/etc/passwd', '%2fetc%2fpasswd', '/etc/shadow', '/proc/self/environ', 'win.ini', 'boot.ini', '/.aws/credentials', '/.env', '/.git/config']
+  condition: climb or target
+intelpulse:
+  group_by: [source.ip, host.name]
+  respond: ['Look for a 200 among them. If a file was served, change every secret in it.']
+---
+title: Log4Shell attempt
+name: web_log4shell
+description: A request carried a JNDI lookup, which runs code on servers with an old Log4j.
+level: high
+tags: [attack.t1190]
+logsource: {category: any}
+detection:
+  selection:
+    '|re': '(?:\$|%24)(?:\{|%7b).{0,60}(?:j|%6a|\$\{[^}]*j\}).{0,40}(?:n|\$\{[^}]*n\}).{0,40}(?:d|\$\{[^}]*d\}).{0,40}(?:i|\$\{[^}]*i\}).{0,20}(?::|%3a)'
+  condition: selection
+intelpulse:
+  group_by: [source.ip, host.name]
+  respond:
+    - Check whether the host then connected out to the address in the lookup. If it did, isolate it.
+    - Update Log4j to 2.17.1 or later wherever it runs.
+---
+title: Web shell in use
+name: web_shell
+description: A script in an upload or image folder was called with a command, and answered.
+level: critical
+tags: [attack.t1505.003]
+logsource: {category: web}
+detection:
+  worked: {http.response.status_code: 200}
+  place:
+    url.path|re: '/(?:uploads?|images?|img|files?|media|tmp|cache|wp-content/uploads)/[^?]*\.(?:php\d?|phtml|jsp|jspx|asp|aspx|ashx|cgi)$'
+  command:
+    url.query|re: '(?:^|&)(?:cmd|exec|command|c|x|shell|pass|run)=(?:\S*(?:whoami|id|uname|cat|ls|dir|net|wget|curl|bash|sh|powershell|ipconfig|ifconfig)\b)'
+  condition: worked and (place or command)
+  # either alone is odd; a script answering from an upload folder is already enough
+intelpulse:
+  group_by: [host.name]
+  respond:
+    - Take the site off the network and keep the file; do not delete it yet.
+    - Find when it was written, and every request to it since.
+    - Look for new accounts, keys and scheduled jobs on the host.
+---
+title: Cross-site scripting attempt
+name: web_xss
+description: A request carried script, hoping a page would hand it to someone else's browser.
+level: low
+tags: [attack.t1190]
+logsource: {category: web}
+detection:
+  selection:
+    url.original|re: '(?:<|%3c)(?:\s|%20)*(?:script|svg|img|iframe|body)\b.*(?:>|%3e|=)|javascript(?::|%3a)|on(?:error|load|mouseover)(?:\s|%20)*(?:=|%3d)'
+  condition: selection
+intelpulse:
+  group_by: [source.ip, host.name]
+---
+title: Web scanner
+name: web_scanner
+description: One address asked for at least 25 different pages that do not exist, or may not be seen, in five minutes.
+level: low
+tags: [attack.t1595.003]
+correlation:
+  type: value_count
+  rules: [web_not_found]
+  group-by: [source.ip]
+  timespan: 5m
+  condition: {gte: 25, field: url.path}
+falsepositives: [A search engine crawling old links]
+intelpulse:
+  fold: 6h
+  respond: [Block it if it is not a scanner you pay for. Then read what it asked for that did exist.]

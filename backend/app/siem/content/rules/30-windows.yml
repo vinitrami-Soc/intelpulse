@@ -1,0 +1,287 @@
+title: PowerShell with an encoded command
+name: win_encoded_powershell
+description: PowerShell was started with its command hidden in base64.
+level: high
+tags: [attack.t1059.001, attack.t1027.010]
+logsource: {product: windows, category: process_creation}
+detection:
+  shell:
+    Image|endswith: ['\powershell.exe', '\pwsh.exe']
+  encoded:
+    CommandLine|re: '\s[-/]e(?:nc|ncodedcommand|c|n|nco|ncod|ncode|ncoded)?\s+["'']?[A-Za-z0-9+/=]{16,}'
+  condition: shell and encoded
+falsepositives: [Management agents such as Intune, SCCM or Ansible; except them by their parent process]
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Decode the command and read it. It is base64 of UTF-16 text.
+    - Look at the parent process. An Office program or a browser there means a lure worked.
+    - Isolate the host if the command downloads anything.
+---
+title: Office opened a command shell
+name: win_office_spawned_shell
+description: Word, Excel, Outlook or another Office program started a shell or a script host. Documents do not need one.
+level: high
+tags: [attack.t1204.002, attack.t1566.001]
+logsource: {product: windows, category: process_creation}
+detection:
+  selection:
+    ParentImage|endswith: ['\WINWORD.EXE', '\EXCEL.EXE', '\POWERPNT.EXE', '\OUTLOOK.EXE', '\ONENOTE.EXE', '\MSPUB.EXE', '\VISIO.EXE']
+    Image|endswith: ['\cmd.exe', '\powershell.exe', '\pwsh.exe', '\wscript.exe', '\cscript.exe', '\mshta.exe', '\rundll32.exe', '\regsvr32.exe', '\certutil.exe', '\bitsadmin.exe', '\msbuild.exe']
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Isolate the host.
+    - Get the document from the person and find everyone else who was sent it.
+    - Search for the shell's command line on other hosts.
+---
+title: Command pasted from a web page (ClickFix)
+name: win_clickfix
+description: The Run box or a terminal started a script that fetches something from the web. A fake "prove you are human" page tells people to paste exactly this.
+level: high
+tags: [attack.t1204.004, attack.t1059.001]
+logsource: {product: windows, category: process_creation}
+detection:
+  shell:
+    ParentImage|endswith: ['\explorer.exe', '\WindowsTerminal.exe']
+    Image|endswith: ['\powershell.exe', '\pwsh.exe', '\mshta.exe', '\cmd.exe', '\msiexec.exe', '\curl.exe']
+  fetch:
+    CommandLine|contains: ['http://', 'https://', 'iwr ', 'irm ', 'Invoke-WebRequest', 'Invoke-RestMethod', 'DownloadString', 'DownloadFile', 'finger ']
+  condition: shell and fetch
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Isolate the host, and ask the person which page told them to paste it.
+    - Assume saved passwords and browser sessions were taken; reset them from another machine.
+    - Block the page and the download address.
+---
+title: Windows tool used to download a file
+name: win_lolbin_download
+description: A built-in Windows program was used to fetch a file, which hides a download behind a trusted name.
+level: high
+tags: [attack.t1105, attack.t1218]
+logsource: {product: windows, category: process_creation}
+detection:
+  certutil: {Image|endswith: '\certutil.exe', CommandLine|contains: ['urlcache', 'verifyctl', 'URL ']}
+  bitsadmin: {Image|endswith: '\bitsadmin.exe', CommandLine|contains: ['/transfer', '/addfile']}
+  mshta: {Image|endswith: '\mshta.exe', CommandLine|contains: ['http://', 'https://', 'javascript:', 'vbscript:']}
+  regsvr32: {Image|endswith: '\regsvr32.exe', CommandLine|contains: ['http://', 'https://', 'scrobj.dll']}
+  rundll32: {Image|endswith: '\rundll32.exe', CommandLine|contains: ['javascript:', 'url.dll,OpenURL', 'http://', 'https://']}
+  condition: 1 of them
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Get the file and its hash, and triage both.
+    - Find what ran the tool.
+---
+title: LSASS memory opened
+name: win_lsass_access
+description: A process opened the memory of LSASS, where Windows keeps the credentials of everyone signed in.
+level: critical
+tags: [attack.t1003.001]
+logsource: {product: windows, category: process_access}
+detection:
+  selection:
+    TargetImage|endswith: '\lsass.exe'
+    GrantedAccess: ['0x1010', '0x1410', '0x1438', '0x143a', '0x1fffff', '0x1f3fff', '0x40']
+  filter_system:
+    SourceImage|endswith: ['\MsMpEng.exe', '\csrss.exe', '\wininit.exe', '\svchost.exe', '\MsSense.exe', '\taskmgr.exe', '\WmiPrvSE.exe']
+  condition: selection and not filter_system
+falsepositives: [A security product; except it by its path]
+intelpulse:
+  group_by: [host.name]
+  respond:
+    - Isolate the host.
+    - Reset the password of every account that was signed in to it, administrators first.
+    - Search for sign-ins by those accounts from this host to others.
+---
+title: Credential dumping command
+name: win_credential_dump
+description: A command that copies Windows credentials out of memory, the registry or the domain's database.
+level: critical
+tags: [attack.t1003.001, attack.t1003.002, attack.t1003.003]
+logsource: {category: process}
+detection:
+  mimikatz: {process.command_line|contains: ['sekurlsa::', 'lsadump::', 'kerberos::golden', 'privilege::debug', 'Invoke-Mimikatz']}
+  dump:
+    process.command_line|re: 'comsvcs(?:\.dll)?\S*[, ]+(?:#\+?0*24|MiniDump)|procdump\S*\s.*\blsass'
+  hives:
+    process.command_line|re: '\breg(?:\.exe)?"?\s+save\s+"?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\b'
+  domain:
+    process.command_line|re: 'ntdsutil.*\bifm\b|ntds\.dit'
+  condition: 1 of them
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Isolate the host.
+    - Reset every account that used it. If it is a domain controller, plan a double reset of krbtgt.
+---
+title: Backups and shadow copies deleted
+name: win_shadow_copies_deleted
+description: A command removed the copies Windows would restore from. It is the last step before files are encrypted.
+level: critical
+tags: [attack.t1490]
+logsource: {category: process}
+detection:
+  vssadmin: {process.command_line|re: 'vssadmin(?:\.exe)?"?\s+(?:delete\s+shadows|resize\s+shadowstorage)'}
+  wmic: {process.command_line|re: 'wmic(?:\.exe)?"?\s+shadowcopy\s+delete'}
+  wbadmin: {process.command_line|re: 'wbadmin(?:\.exe)?"?\s+delete\s+(?:catalog|systemstatebackup|backup)'}
+  bcdedit: {process.command_line|re: 'bcdedit(?:\.exe)?"?\s.*(?:recoveryenabled\s+no|ignoreallfailures)'}
+  powershell: {process.command_line|re: 'Win32_ShadowCopy.*(?:Delete|Remove-)'}
+  condition: 1 of them
+intelpulse:
+  group_by: [host.name]
+  respond:
+    - Disconnect the host now, by its switch port if you must. Minutes count.
+    - Take the backup servers off the network until you know they are clean.
+    - Look for the same command on every other host in the last hour.
+---
+title: Files being encrypted
+name: ransomware_mass_encryption
+description: At least 30 files were written with a ransomware extension on one host within a minute.
+level: critical
+tags: [attack.t1486]
+correlation:
+  type: value_count
+  rules: [file_locked_extension]
+  group-by: [host.name]
+  timespan: 1m
+  condition: {gte: 30, field: file.path}
+intelpulse:
+  fold: 6h
+  respond:
+    - Disconnect the host and any share it writes to.
+    - Do not restart it. The key may still be in memory.
+    - Start the ransomware plan, and check the backups are offline and whole.
+---
+title: Windows event log cleared
+name: win_log_cleared
+description: The security or system log was cleared.
+level: high
+tags: [attack.t1685.005]
+logsource: {category: configuration}
+detection:
+  selection: {event.action: log_cleared}
+  condition: selection
+falsepositives: [An administrator rebuilding a machine]
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Read what this host sent here in the hours before; the copy it lost is not lost.
+    - Isolate the host unless the person can explain it.
+---
+title: Security tool switched off
+name: security_tool_disabled
+description: Protection was turned off on a host or in the cloud.
+level: high
+tags: [attack.t1685]
+logsource: {category: any}
+detection:
+  event: {event.action: security_tool_disabled}
+  defender:
+    event.category: process
+    process.command_line|re: 'Set-MpPreference\s.*-Disable\w+\s+(?:\$?true|1)|Add-MpPreference\s.*-ExclusionPath|sc(?:\.exe)?"?\s+(?:stop|delete|config)\s+(?:WinDefend|Sense|WdNisSvc|CSFalconService|SentinelAgent)|netsh\s+advfirewall\s+set\s+\S+\s+state\s+off'
+  condition: event or defender
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Turn it back on, and see what happened while it was off.
+    - Treat the account that did it as compromised until it is explained.
+---
+title: Program installed as a service by a remote tool
+name: win_psexec_service
+description: A service was installed the way PsExec and similar tools run commands on another machine.
+level: high
+tags: [attack.t1569.002, attack.t1021.002]
+logsource: {category: configuration}
+detection:
+  selection: {event.action: service_installed}
+  names: {service.name|re: '^(?:PSEXESVC|csexecsvc|RemComSvc|PAExec\S*|smbexec|BTOBTO|[A-Za-z]{4,8}\d{0,4})$'}
+  command: {process.command_line|re: 'psexesvc|\\\\127\.0\.0\.1\\(?:admin|c)\$|%comspec%|cmd(?:\.exe)?\s+/c|powershell|\\(?:temp|perflogs|users\\public)\\'}
+  known: {service.name: [PSEXESVC, csexecsvc, RemComSvc, smbexec]}
+  condition: selection and (known or (names and command))
+falsepositives: [Administrators who use PsExec]
+intelpulse:
+  group_by: [host.name]
+  respond:
+    - Find the machine that connected, from the network sign-in just before (4624, type 3).
+    - Ask that machine's owner. If it was not them, isolate both.
+---
+title: Service installed
+name: win_service_installed
+description: A new Windows service was installed.
+level: low
+tags: [attack.t1543.003]
+logsource: {category: configuration}
+detection:
+  selection: {event.action: service_installed}
+  condition: selection
+intelpulse:
+  group_by: [host.name, service.name]
+---
+title: Scheduled task created
+name: win_scheduled_task
+description: A scheduled task was created on Windows, which can run a program again after a restart.
+level: medium
+tags: [attack.t1053.005]
+logsource: {category: any}
+detection:
+  event: {event.action: scheduled_task_created}
+  command:
+    event.category: process
+    process.command_line|re: 'schtasks(?:\.exe)?"?\s.*/create\b.*(?:powershell|cmd(?:\.exe)?\s|\\temp\\|\\appdata\\|\\users\\public\\|https?:|mshta|wscript|rundll32)'
+  filter_known:
+    winlog.TaskName|startswith: ['\Microsoft\Windows\', '\MicrosoftEdgeUpdate', '\GoogleUpdate', '\OneDrive']
+  condition: (event or command) and not filter_known
+intelpulse:
+  group_by: [host.name, user.name]
+  respond: [Read what the task runs and as whom. Delete it if nobody owns it.]
+---
+title: Program set to start with Windows
+name: win_run_key
+description: A program was added to a registry key that starts it at sign-in.
+level: medium
+tags: [attack.t1547.001]
+logsource: {product: windows, category: registry_set}
+detection:
+  key:
+    TargetObject|contains: ['\CurrentVersion\Run\', '\CurrentVersion\RunOnce\', '\CurrentVersion\Winlogon\Shell', '\CurrentVersion\Winlogon\Userinit']
+  place:
+    Details|contains: ['\AppData\', '\Temp\', '\Users\Public\', '\ProgramData\', 'powershell', 'mshta', 'wscript', 'rundll32', 'http']
+  filter_known:
+    Details|contains: ['\Microsoft\OneDrive\', '\Microsoft\Teams\', '\slack\', '\Discord\Update.exe']
+  condition: key and place and not filter_known
+intelpulse:
+  group_by: [host.name, user.name]
+---
+title: Burst of discovery commands
+name: discovery_burst
+description: One account ran at least four different commands that describe the machine, its users and its network within five minutes. An intruder's first questions.
+level: medium
+tags: [attack.t1087, attack.t1082, attack.t1016, attack.t1033]
+correlation:
+  type: value_count
+  rules: [discovery_command]
+  group-by: [host.name, user.name]
+  timespan: 5m
+  condition: {gte: 4, field: process.command_line}
+falsepositives: [An administrator fixing something, or an inventory script]
+intelpulse:
+  fold: 2h
+  respond: [Ask the person. If they were not at the keyboard, isolate the host and look at how the shell started.]
+---
+title: Malware found
+name: malware_found
+description: The antivirus on a host found malware.
+level: high
+tags: [attack.t1204.002]
+logsource: {category: malware}
+detection:
+  selection: {event.action: [malware_found, malware_blocked]}
+  condition: selection
+intelpulse:
+  group_by: [host.name]
+  respond:
+    - Check that it was removed, not only found.
+    - Triage the file's hash here, and search for it on other hosts.

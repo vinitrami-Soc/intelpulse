@@ -1,0 +1,122 @@
+title: Port scan
+name: net_port_scan
+description: One address tried at least 20 different ports on one target in five minutes.
+level: medium
+tags: [attack.t1046, attack.t1595.001]
+correlation:
+  type: value_count
+  rules: [net_connection]
+  group-by: [source.ip, destination.ip]
+  timespan: 5m
+  condition: {gte: 20, field: destination.port}
+falsepositives: [A vulnerability scanner you run; except its address]
+intelpulse:
+  fold: 6h
+  respond:
+    - From inside the network, find the machine and what ran on it. Machines do not scan by themselves.
+    - From outside, make sure what it found open should be.
+---
+title: Many machines tried from one
+name: net_host_sweep
+description: One internal address tried to reach at least 20 machines in five minutes.
+level: medium
+tags: [attack.t1018, attack.t1021]
+correlation:
+  type: value_count
+  rules: [net_internal_connection]
+  group-by: [source.ip, destination.port]
+  timespan: 5m
+  condition: {gte: 20, field: destination.ip}
+falsepositives: [Monitoring, backup and inventory servers]
+intelpulse:
+  fold: 6h
+  respond: [Isolate the machine if it is not a server whose job this is.]
+---
+title: Large upload to one address
+name: net_large_upload
+description: At least 500 MB went from one machine to one outside address within an hour.
+level: medium
+tags: [attack.t1048]
+correlation:
+  type: value_sum
+  rules: [net_outbound_bytes]
+  group-by: [source.ip, destination.ip]
+  timespan: 1h
+  condition: {gte: 500000000, field: source.bytes}
+falsepositives: [Backups, video calls and file sharing you allow]
+intelpulse:
+  fold: 6h
+  respond:
+    - Find who owns the address and which program sent the data.
+    - If neither is known, block it and keep the machine for a closer look.
+---
+title: Data hidden in DNS lookups
+name: dns_tunnel
+description: One machine looked up at least 40 different long names under one domain in five minutes. That is how data leaves, or orders arrive, through a firewall that only lets DNS out.
+level: high
+tags: [attack.t1071.004, attack.t1048.003]
+correlation:
+  type: value_count
+  rules: [dns_long_subdomain]
+  group-by: [source.ip, dns.question.registered_domain]
+  timespan: 5m
+  condition: {gte: 40, field: dns.question.name}
+falsepositives: [Some antivirus and content networks look names up this way]
+intelpulse:
+  fold: 6h
+  respond:
+    - Block the domain at the resolver.
+    - Isolate the machine and find the process that asks.
+---
+title: Intrusion detection, serious
+name: ids_alert_high
+description: The network's intrusion detection raised an alert of its highest severity.
+level: high
+tags: [attack.t1190]
+logsource: {category: intrusion_detection}
+detection:
+  selection: {event.action: ids_alert, event.severity: 1}
+  condition: selection
+intelpulse:
+  group_by: [source.ip, rule.name]
+  respond: [See whether the target answered, and whether the target is one the attack works on.]
+---
+title: Intrusion detection alert
+name: ids_alert
+description: The network's intrusion detection raised an alert.
+level: low
+logsource: {category: intrusion_detection}
+detection:
+  selection: {event.action: ids_alert}
+  filter_high: {event.severity: 1}
+  condition: selection and not filter_high
+intelpulse:
+  group_by: [source.ip, rule.name]
+---
+title: Known-bad address, domain or file
+name: threat_intel_match
+description: An event names an indicator that is on an offline threat feed or on this workspace's block list.
+level: high
+logsource: {category: any}
+detection:
+  selection: {threat.indicator|exists: true}
+  blocked: {event.outcome: failure}
+  condition: selection and not blocked
+intelpulse:
+  group_by: [threat.indicator, host.name]
+  fold: 6h
+  respond:
+    - Triage the indicator for the full picture from every source.
+    - Find every other machine that touched it.
+---
+title: Known-bad address turned away
+name: threat_intel_blocked
+description: An indicator from a threat feed was seen, and what it tried was refused.
+level: informational
+logsource: {category: any}
+detection:
+  selection: {threat.indicator|exists: true, event.outcome: failure}
+  condition: selection
+intelpulse:
+  group_by: [threat.indicator]
+  fold: 1d

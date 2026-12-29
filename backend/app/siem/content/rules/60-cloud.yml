@@ -1,0 +1,194 @@
+title: AWS root account used
+name: aws_root_used
+description: Someone signed in as, or called an API with, the AWS account's root user.
+level: high
+tags: [attack.t1078.004]
+logsource: {product: aws, service: cloudtrail}
+detection:
+  selection: {userIdentity.type: Root}
+  filter_service:
+    - {eventType: AwsServiceEvent}
+    - {userIdentity.invokedBy|exists: true}
+  condition: selection and not filter_service
+intelpulse:
+  group_by: [cloud.account.id, source.ip]
+  fold: 12h
+  respond:
+    - Confirm who it was. If nobody, change the root password and email, and delete any root access keys.
+    - Review everything done since the sign-in.
+---
+title: AWS console sign-in without multi-factor
+name: aws_console_no_mfa
+description: A person signed in to the AWS console with a password alone.
+level: medium
+tags: [attack.t1078.004]
+logsource: {product: aws, service: cloudtrail}
+detection:
+  selection: {eventName: ConsoleLogin, responseElements.ConsoleLogin: Success, additionalEventData.MFAUsed: 'No'}
+  filter_sso: {userIdentity.type: AssumedRole}
+  condition: selection and not filter_sso
+intelpulse:
+  group_by: [user.name]
+  fold: 1d
+  respond: [Make multi-factor sign-in a condition of the account's policy.]
+---
+title: AWS logging stopped
+name: aws_logging_stopped
+description: A CloudTrail trail was stopped or deleted. What happens next in the account is not recorded.
+level: critical
+tags: [attack.t1685.002]
+logsource: {category: configuration}
+detection:
+  selection: {event.dataset: aws.cloudtrail, event.action: logging_stopped, event.outcome: success}
+  condition: selection
+intelpulse:
+  group_by: [cloud.account.id, user.name]
+  respond:
+    - Start the trail again.
+    - Disable the user's keys and sessions, and review what they did before.
+---
+title: AWS access key made for another user
+name: aws_access_key_created
+description: An access key was created for a user other than the caller, a way back in that survives a password reset.
+level: medium
+tags: [attack.t1098.001]
+logsource: {category: iam}
+detection:
+  selection: {event.dataset: aws.cloudtrail, event.action: access_key_created, event.outcome: success, user.target.name|exists: true}
+  condition: selection
+falsepositives: [An administrator setting up a service]
+intelpulse:
+  group_by: [user.name, user.target.name]
+  respond: [Match it to a request. If there is none, deactivate the key and look at both users.]
+---
+title: AWS firewall opened to the world
+name: aws_security_group_open
+description: A security group was opened to every address on the internet.
+level: high
+tags: [attack.t1686]
+logsource: {product: aws, service: cloudtrail}
+detection:
+  selection:
+    eventName: AuthorizeSecurityGroupIngress
+    requestParameters.ipPermissions.items.ipRanges.items.cidrIp|contains: '0.0.0.0/0'
+    event.outcome: success
+  filter_web:
+    requestParameters.ipPermissions.items.toPort: [80, 443]
+  condition: selection and not filter_web
+intelpulse:
+  group_by: [cloud.account.id, user.name]
+  respond: [Close it again, and see what connected while it was open.]
+---
+title: AWS storage bucket made public
+name: aws_bucket_public
+description: A bucket's policy or access list was changed so that anyone can read it.
+level: high
+tags: [attack.t1530]
+logsource: {product: aws, service: cloudtrail}
+detection:
+  call: {eventName: [PutBucketPolicy, PutBucketAcl, DeletePublicAccessBlock], event.outcome: success}
+  public:
+    - {eventName: DeletePublicAccessBlock}
+    - {requestParameters.x-amz-acl|contains: public}
+    - {requestParameters.AccessControlPolicy.AccessControlList.Grant.Grantee.URI|contains: [AllUsers, AuthenticatedUsers]}
+    - {requestParameters.bucketPolicy.Statement.Principal: '\*'}
+    - {requestParameters.bucketPolicy.Statement.Principal.AWS: '\*'}
+  condition: call and public
+falsepositives: [A public website served from a bucket]
+intelpulse:
+  group_by: [cloud.account.id, user.name]
+  respond: ['Turn public access off, then read the access log for who took what.']
+---
+title: Many AWS calls refused
+name: aws_permission_probing
+description: One identity was refused at least 10 AWS calls in five minutes. Someone is finding out what a stolen key can do.
+level: medium
+tags: [attack.t1580, attack.t1526]
+correlation:
+  type: event_count
+  rules: [aws_denied]
+  group-by: [user.name]
+  timespan: 5m
+  condition: {gte: 10}
+falsepositives: [A new deployment with a policy that is too tight]
+intelpulse:
+  fold: 2h
+  respond: [Disable the key if the calls are ones its owner never makes.]
+---
+title: Many AWS secrets read at once
+name: aws_secrets_harvest
+description: One identity read at least 10 different secrets in five minutes.
+level: high
+tags: [attack.t1555.006]
+correlation:
+  type: value_count
+  rules: [aws_secret_read]
+  group-by: [user.name]
+  timespan: 5m
+  condition: {gte: 10, field: aws.requestParameters.secretId}
+intelpulse:
+  fold: 6h
+  respond:
+    - Disable the identity.
+    - Change every secret it read. The list is in this alert's events.
+---
+title: Shell opened in a container
+name: k8s_exec
+description: Someone ran a command inside a running container through the Kubernetes API.
+level: medium
+tags: [attack.t1609]
+logsource: {product: kubernetes, service: audit}
+detection:
+  selection: {verb: [create, get], objectRef.resource: pods, objectRef.subresource: [exec, attach]}
+  filter_system: {user.username|startswith: 'system:'}
+  condition: selection and not filter_system
+falsepositives: [A developer debugging]
+intelpulse:
+  group_by: [user.name, orchestrator.namespace]
+---
+title: Privileged container started
+name: k8s_privileged_pod
+description: A pod was created with full access to its node, which is one step from owning the cluster.
+level: high
+tags: [attack.t1610, attack.t1611]
+logsource: {product: kubernetes, service: audit}
+detection:
+  pod: {verb: create, objectRef.resource: [pods, deployments, daemonsets, jobs, cronjobs, statefulsets]}
+  privileged:
+    - {requestObject.spec.containers.securityContext.privileged: true}
+    - {requestObject.spec.template.spec.containers.securityContext.privileged: true}
+    - {requestObject.spec.hostPID: true}
+    - {requestObject.spec.volumes.hostPath.path: '/'}
+  filter_system: {objectRef.namespace: kube-system}
+  condition: pod and privileged and not filter_system
+intelpulse:
+  group_by: [user.name, orchestrator.namespace]
+  respond: ['Delete the pod if nobody owns it, and check its node.']
+---
+title: Kubernetes answered an anonymous request
+name: k8s_anonymous
+description: The Kubernetes API did what an unauthenticated caller asked.
+level: high
+tags: [attack.t1190]
+logsource: {product: kubernetes, service: audit}
+detection:
+  selection: {user.username: 'system:anonymous', responseStatus.code: [200, 201]}
+  filter_health: {requestURI|startswith: ['/healthz', '/livez', '/readyz', '/version']}
+  condition: selection and not filter_health
+intelpulse:
+  group_by: [source.ip]
+  respond: [Turn off anonymous access and remove the role binding that allowed it.]
+---
+title: Application allowed to read company data
+name: entra_app_consent
+description: Someone consented to an application in Microsoft Entra ID. Phishing now asks for consent instead of a password, and a password reset does not undo it.
+level: medium
+tags: [attack.t1528, attack.t1550.001]
+logsource: {product: azure, service: auditlogs}
+detection:
+  selection: {activityDisplayName: Consent to application}
+  condition: selection
+falsepositives: [A new tool the company chose]
+intelpulse:
+  group_by: [user.name, user.target.name]
+  respond: ['Look at the permissions it asked for. Mail.Read and offline_access together are the pattern: revoke them.']

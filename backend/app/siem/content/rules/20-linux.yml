@@ -1,0 +1,179 @@
+title: Reverse shell
+name: linux_reverse_shell
+description: A command opened a shell that takes its orders from another machine.
+level: critical
+tags: [attack.t1059.004, attack.t1071]
+logsource: {category: process}
+detection:
+  bash_tcp:
+    process.command_line|contains: ['/dev/tcp/', '/dev/udp/']
+  netcat:
+    process.command_line|re: '\b(?:nc|ncat|netcat)\b.*\s-(?:e|c)\s*\S*(?:sh|cmd)'
+  script:
+    process.command_line|re: '(?:python[0-9.]*|perl|ruby|php)\b.*socket.*(?:subprocess|pty\.spawn|exec|/bin/)'
+  fifo:
+    process.command_line|contains|all: [mkfifo, '/bin/sh', nc]
+  condition: 1 of them
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Isolate the host from the network. Keep it running; its memory is evidence.
+    - Block the address the shell called, everywhere.
+    - Find how the command arrived. The web server's log for the minute before is a good start.
+---
+title: Download piped straight into a shell
+name: linux_download_and_run
+description: A script was fetched from the internet and run without being saved or read.
+level: high
+tags: [attack.t1105, attack.t1059.004]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|re: '(?:curl|wget)\b[^|;&]*(?:https?://|\d+\.\d+\.\d+\.\d+)[^|]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b'
+  save_and_run:
+    process.command_line|re: '(?:curl|wget)\b.*(?:/tmp/|/dev/shm/|/var/tmp/).*(?:chmod\s+\S*[x7]|&&\s*(?:ba)?sh\b)'
+  filter_installers:
+    process.command_line|contains: ['get.docker.com', 'sh.rustup.rs', 'deb.nodesource.com', 'get.k3s.io', 'raw.githubusercontent.com/Homebrew/']
+  condition: (selection or save_and_run) and not filter_installers
+falsepositives: [Installers that tell people to do this]
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Fetch the script from a safe machine and read it.
+    - If it is not yours, isolate the host and look for what it installed.
+---
+title: Password file read with elevated rights
+name: linux_shadow_read
+description: /etc/shadow, which holds the password hashes, was read or copied.
+level: high
+tags: [attack.t1003.008]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|re: '\b(?:cat|less|more|head|tail|cp|scp|base64|xxd|tar|vi|vim|nano|grep|awk)\b.*/etc/(?:g?shadow)\b'
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Ask who ran it and why. If nobody can say, treat every local password as known.
+    - Change the passwords and look for the copy leaving the host.
+---
+title: SSH key added for an account
+name: linux_ssh_key_added
+description: Something wrote to an authorized_keys file, which lets its owner's key in without a password.
+level: high
+tags: [attack.t1098.004]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|contains: 'authorized_keys'
+    process.command_line|re: '(?:>>?|\btee\b|\becho\b|\bcp\b|\bmv\b|\bsed\b|ssh-copy-id|\bvim?\b|\bnano\b)'
+  condition: selection
+falsepositives: [Provisioning tools such as Ansible or cloud-init]
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Read the file and match every key to a person. Remove the ones nobody owns.
+---
+title: Scheduled job changed
+name: linux_cron_changed
+description: A crontab was replaced or edited, or a file was written into cron's folders.
+level: medium
+tags: [attack.t1053.003]
+logsource: {category: any}
+detection:
+  crontab: {event.dataset: linux.cron, event.action: scheduled_task_changed}
+  written:
+    event.category: process
+    process.command_line|re: '(?:>>?|\btee\b|\bcp\b|\bmv\b)\s*\S*\s*/etc/cron'
+  condition: crontab or written
+falsepositives: [An administrator, or a package being installed]
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Read the job. A download, base64 or an address in it is not maintenance.
+---
+title: Crypto miner
+name: cryptominer
+description: A command names a miner or a mining pool.
+level: high
+tags: [attack.t1496.001]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|contains: [xmrig, 'stratum+tcp', 'stratum+ssl', minerd, cpuminer, kdevtmpfsi, kinsing, 'pool.minexmr', 'supportxmr.com', '--donate-level']
+  condition: selection
+intelpulse:
+  group_by: [host.name]
+  fold: 6h
+  respond:
+    - Stop the process, then find how it got in. Miners arrive through the same hole as worse things.
+---
+title: Command history wiped
+name: linux_history_cleared
+description: Someone switched off or deleted the shell's history.
+level: medium
+tags: [attack.t1070.003]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|re: '(?:history\s+-c|unset\s+HISTFILE|HISTFILE=/dev/null|HISTSIZE=0|(?:rm|shred|truncate|ln)\b.*\.(?:bash|zsh|sh)_history)'
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.name]
+  respond: [Rebuild what was done from the sudo and audit logs for the hour before.]
+---
+title: System logs deleted or logging stopped
+name: linux_logs_tampered
+description: A command deleted system logs or stopped the services that write them.
+level: high
+tags: [attack.t1685.006, attack.t1685.004]
+logsource: {category: process}
+detection:
+  delete:
+    process.command_line|re: '(?:\brm\b|\bshred\b|\btruncate\b|>)\s*.*?/var/log/(?:auth|secure|syslog|messages|audit|wtmp|btmp|lastlog|journal)'
+  stop:
+    process.command_line|re: '(?:systemctl|service)\s+(?:stop|disable|mask|kill)\s+(?:rsyslog|syslog|auditd|systemd-journald|falco|wazuh-agent|osqueryd|crowdstrike|falcon-sensor)|\bauditctl\s+-(?:e\s*0|D)\b'
+  condition: delete or stop
+intelpulse:
+  group_by: [host.name, user.name]
+  respond:
+    - Trust the copies here, not the ones on the host.
+    - Isolate the host. Clearing logs is what comes after something worth hiding.
+---
+title: Privileges refused
+name: linux_sudo_denied
+description: Someone who may not use sudo tried to, or failed its password.
+level: low
+tags: [attack.t1548.003]
+logsource: {product: linux, service: sudo}
+detection:
+  selection: {event.action: privilege_denied}
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.name]
+---
+title: Account created on a Linux host
+name: linux_account_created
+description: A local account was added.
+level: low
+tags: [attack.t1136.001]
+logsource: {category: iam}
+detection:
+  selection: {event.dataset: linux.accounts, event.action: user_created}
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.target.name]
+---
+title: Set-user-ID bit given to a program
+name: linux_setuid_added
+description: A program was made to run as its owner whoever starts it, a quiet way to keep root.
+level: medium
+tags: [attack.t1548.001]
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|re: '\bchmod\b\s+(?:-\S+\s+)*(?:[ugoa]*\+[rwx]*s|[2467][0-7]{3})\s'
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.name]

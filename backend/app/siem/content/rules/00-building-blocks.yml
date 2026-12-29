@@ -1,0 +1,148 @@
+# What the correlations count. None of these alerts on its own.
+title: A sign-in failed
+name: auth_failure
+level: informational
+logsource: {category: authentication}
+detection:
+  selection:
+    event.action: [logon, kerberos_preauth_failed]
+    event.outcome: failure
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A sign-in worked
+name: auth_success
+level: informational
+logsource: {category: authentication}
+detection:
+  selection: {event.action: logon, event.outcome: success}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A sign-in with a country
+name: auth_success_with_country
+level: informational
+logsource: {category: authentication}
+detection:
+  selection: {event.action: logon, event.outcome: success, source.geo.country|exists: true}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A multi-factor prompt was refused
+name: mfa_refused
+level: informational
+logsource: {category: authentication}
+detection:
+  selection: {event.action: mfa_challenge, event.outcome: failure}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: An account was created
+name: account_created
+level: informational
+logsource: {category: iam}
+detection:
+  selection: {event.action: user_created}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A Kerberos service ticket with RC4
+name: kerberos_rc4_ticket
+level: informational
+logsource: {product: windows, service: security}
+detection:
+  selection:
+    EventID: 4769
+    TicketEncryptionType: ['0x17', '0x18']
+  filter_machine:
+    ServiceName|endswith: '$'
+  filter_krbtgt:
+    ServiceName: krbtgt
+  condition: selection and not 1 of filter_*
+intelpulse: {silent: true}
+---
+title: A discovery command
+name: discovery_command
+level: informational
+logsource: {category: process}
+detection:
+  selection:
+    process.command_line|re: '(?:^|[\\/"\s])(whoami|net1?(?:\.exe)?"?\s+(?:user|group|localgroup|view|accounts)|nltest|ipconfig|systeminfo|quser|tasklist|netstat|arp\s+-a|dsquery|klist|id\b|uname\s+-a|cat\s+/etc/(?:passwd|shadow|os-release)|last\b|ss\s+-)'
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A page was not found
+name: web_not_found
+level: informational
+logsource: {category: web}
+detection:
+  selection: {http.response.status_code: [403, 404]}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A connection attempt
+name: net_connection
+level: informational
+logsource: {category: network}
+detection:
+  selection: {event.action: [connection, device_event], destination.port|exists: true}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: Bytes sent out of the network
+name: net_outbound_bytes
+level: informational
+logsource: {category: network}
+detection:
+  selection: {network.direction: outbound, source.bytes|exists: true}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A lookup of a long subdomain
+name: dns_long_subdomain
+level: informational
+logsource: {category: dns}
+detection:
+  selection: {event.action: dns_query, dns.question.subdomain|re: '^\S{24,}'}
+  filter_infrastructure:
+    dns.question.registered_domain: [in-addr.arpa, ip6.arpa, amazonaws.com, azure.com, windows.net, akamaiedge.net, cloudfront.net, googleapis.com, office.com, microsoft.com]
+  condition: selection and not filter_infrastructure
+intelpulse: {silent: true}
+---
+title: An AWS call was refused
+name: aws_denied
+level: informational
+logsource: {product: aws, service: cloudtrail}
+detection:
+  selection: {errorCode: [AccessDenied, Client.UnauthorizedOperation, UnauthorizedOperation, AccessDeniedException]}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: An AWS secret was read
+name: aws_secret_read
+level: informational
+logsource: {product: aws, service: cloudtrail}
+detection:
+  selection: {eventName: [GetSecretValue, GetParameter, GetParameters]}
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A file was given a ransomware extension
+name: file_locked_extension
+level: informational
+logsource: {category: file}
+detection:
+  selection:
+    event.action: file_create
+    file.name|re: '\.(?:locked|encrypted|enc|crypt|lockbit|akira|blackcat|play|ryk|conti|royal|basta|crypted)$'
+  condition: selection
+intelpulse: {silent: true}
+---
+title: A connection between two internal machines
+name: net_internal_connection
+level: informational
+logsource: {category: network}
+detection:
+  selection: {network.direction: internal, destination.port: [22, 135, 139, 445, 1433, 3306, 3389, 5432, 5985, 5986]}
+  condition: selection
+intelpulse: {silent: true}

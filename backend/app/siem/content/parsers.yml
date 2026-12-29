@@ -1,0 +1,507 @@
+# How a log line or a JSON record becomes an event. Read by app/siem/parse.py and, as generated JSON,
+# by web/assets/siem-engine.js. The first parser that recognises a record wins; what none recognises
+# is kept as generic text or JSON, never dropped.
+#
+# line parsers   program / contains   cheap guards: the syslog program, or text in the message
+#                patterns             tried in order; a group named user__name fills user.name
+#                pairs                read key=value pairs, under `prefix`
+# json parsers   when                 every one of these names is present (after flattening)
+#                prefix               the record's own names are kept under it: aws.eventName
+#                lift                 objects whose members move up to the prefix (Windows event data)
+# both           time, fields         event field: the first of these names that has a value
+#                set, codes, if       fixed values; by the value of one field; when a query matches.
+#                                     A value that starts with $ is another field's
+#
+# Regular expressions must read the same in Python and JavaScript: plain and named groups, no
+# look-behind, no flags.
+
+line:
+  - id: linux.sshd
+    name: OpenSSH server
+    program: [sshd, sshd-session]
+    set: {event.category: authentication, service.name: sshd, host.os.type: linux}
+    patterns:
+      - re: '^Failed (?<auth__method>[\w/-]+) for (?:invalid user )?(?<user__name>.*?) from (?<source__ip>\S+) port (?<source__port>\d+)'
+        set: {event.action: logon, event.outcome: failure}
+      - re: '^Accepted (?<auth__method>[\w/-]+) for (?<user__name>\S+) from (?<source__ip>\S+) port (?<source__port>\d+)'
+        set: {event.action: logon, event.outcome: success}
+      - re: '^Invalid user (?<user__name>.*?) from (?<source__ip>\S+)(?: port (?<source__port>\d+))?'
+        set: {event.action: logon_invalid_user, event.outcome: failure}
+      - re: '^(?:Connection closed|Disconnected|Received disconnect|Connection reset)\b.*?(?:user (?<user__name>\S+) )?(?<source__ip>\d+\.\d+\.\d+\.\d+|[0-9a-f:]{6,}) port (?<source__port>\d+)'
+        set: {event.action: disconnect}
+      - re: '^Did not receive identification string from (?<source__ip>\S+)'
+        set: {event.action: probe}
+
+  - id: linux.sudo
+    name: sudo
+    program: [sudo]
+    set: {event.category: process, service.name: sudo, host.os.type: linux}
+    patterns:
+      - re: '^\s*(?<user__name>\S+) : (?:user NOT in sudoers|command not allowed) ;.*?USER=(?<user__target__name>\S+) ; COMMAND=(?<process__command_line>.*)$'
+        set: {event.action: privilege_denied, event.outcome: failure}
+      - re: '^\s*(?<user__name>\S+) : (?<auth__attempts>\d+) incorrect password attempts? ;.*?USER=(?<user__target__name>\S+) ; COMMAND=(?<process__command_line>.*)$'
+        set: {event.action: privilege_denied, event.outcome: failure}
+      - re: '^\s*(?<user__name>\S+) : (?:TTY=\S+ ; )?(?:PWD=(?<process__working_directory>.*?) ; )?USER=(?<user__target__name>\S+) ; (?:.*?)?COMMAND=(?<process__command_line>.*)$'
+        set: {event.action: process_start, event.outcome: success, process.elevated: 'true'}
+
+  - id: linux.accounts
+    name: Linux account changes
+    program: [useradd, usermod, userdel, groupadd, gpasswd, passwd, chpasswd, chage]
+    set: {event.category: iam, host.os.type: linux}
+    patterns:
+      - re: '^new user: name=(?<user__target__name>[^,]+), UID=(?<user__target__id>\d+)'
+        set: {event.action: user_created, event.outcome: success}
+      - re: "^add '(?<user__target__name>[^']+)' to (?:shadow )?group '(?<group__name>[^']+)'"
+        set: {event.action: group_member_added, event.outcome: success}
+      - re: '^user (?<user__target__name>\S+) added by (?<user__name>\S+) to group (?<group__name>\S+)'
+        set: {event.action: group_member_added, event.outcome: success}
+      - re: "^delete user '(?<user__target__name>[^']+)'"
+        set: {event.action: user_deleted, event.outcome: success}
+      - re: 'password changed for (?<user__target__name>\S+)'
+        set: {event.action: password_changed, event.outcome: success}
+
+  - id: linux.cron
+    name: cron
+    program: [cron, crond, crontab, anacron]
+    set: {event.category: process, service.name: cron, host.os.type: linux}
+    patterns:
+      - re: '^\((?<user__name>[^)]+)\) CMD \((?<process__command_line>.*)\)$'
+        set: {event.action: process_start, process.parent.name: cron}
+      - re: '^\((?<user__name>[^)]+)\) (?:REPLACE|BEGIN EDIT) \((?<user__target__name>[^)]+)\)'
+        set: {event.action: scheduled_task_changed, event.category: configuration}
+
+  - id: linux.pam
+    name: PAM and su
+    contains: 'pam_unix('
+    set: {event.category: authentication, host.os.type: linux}
+    patterns:
+      - re: 'pam_unix\((?<service__name>[\w-]+):auth\): authentication failure;.*?(?:rhost=(?<source__ip>\S+))?(?:\s+user=(?<user__name>\S+))?$'
+        set: {event.action: pam_failure, event.outcome: failure}
+      - re: 'pam_unix\((?<service__name>[\w-]+):session\): session opened for user (?<user__name>[\w.@-]+)'
+        set: {event.action: session_opened, event.outcome: success}
+      - re: 'pam_unix\((?<service__name>[\w-]+):session\): session closed for user (?<user__name>[\w.@-]+)'
+        set: {event.action: session_closed}
+
+  - id: linux.auditd
+    name: Linux audit
+    contains: 'type=EXECVE'
+    pairs: true
+    prefix: auditd
+    time: [auditd.msg]
+    joined: {process.command_line: auditd.a}   # a0="curl" a1="http://…" is one command line
+    set: {event.category: process, event.action: process_start, host.os.type: linux}
+
+  - id: firewall.iptables
+    name: UFW and iptables
+    contains: 'SRC='
+    pairs: true
+    prefix: iptables
+    fields:
+      source.ip: [iptables.SRC]
+      destination.ip: [iptables.DST]
+      source.port: [iptables.SPT]
+      destination.port: [iptables.DPT]
+      network.transport: [iptables.PROTO]
+      observer.ingress: [iptables.IN]
+    set: {event.category: network, event.action: connection, host.os.type: linux}
+    if:
+      - {if: 'BLOCK or DROP or REJECT or DENY', set: {event.outcome: failure}}
+      - {if: 'ALLOW or ACCEPT', set: {event.outcome: success}}
+
+  - id: cisco.asa
+    name: Cisco ASA
+    contains: '%ASA-'
+    set: {event.category: network, observer.vendor: Cisco}
+    patterns:
+      - re: '%ASA-\d-(?<event__code>106023): Deny (?<network__transport>\w+) src \S+?:(?<source__ip>[\d.]+)(?:/(?<source__port>\d+))? dst \S+?:(?<destination__ip>[\d.]+)(?:/(?<destination__port>\d+))?'
+        set: {event.action: connection, event.outcome: failure}
+      - re: '%ASA-\d-(?<event__code>30201[35]): Built (?<asa__direction>inbound|outbound) (?<network__transport>\w+) connection \d+ for \S+?:(?<destination__ip>[\d.]+)/(?<destination__port>\d+) .*? to \S+?:(?<source__ip>[\d.]+)/(?<source__port>\d+)'
+        set: {event.action: connection, event.outcome: success}
+      - re: '%ASA-\d-(?<event__code>113015): AAA user authentication Rejected.*? user = (?<user__name>\S+?)(?: : user IP = (?<source__ip>[\d.]+))?$'
+        set: {event.category: authentication, event.action: logon, event.outcome: failure}
+      - re: '%ASA-\d-(?<event__code>\d{6}): (?<event__reason>.*)$'
+        set: {event.action: asa_message}
+
+  - id: fortinet.fortigate
+    name: FortiGate
+    contains: 'devname='
+    pairs: true
+    prefix: fortinet
+    time: [fortinet.eventtime, fortinet.date+fortinet.time]
+    fields:
+      host.name: [fortinet.devname]
+      source.ip: [fortinet.srcip]
+      destination.ip: [fortinet.dstip]
+      source.port: [fortinet.srcport]
+      destination.port: [fortinet.dstport]
+      user.name: [fortinet.user]
+      event.code: [fortinet.logid]
+      url.full: [fortinet.url]
+      url.domain: [fortinet.hostname]
+      rule.name: [fortinet.attack]
+      source.bytes: [fortinet.sentbyte]
+      destination.bytes: [fortinet.rcvdbyte]
+      source.geo.country: [fortinet.srccountry]
+    set: {event.category: network, event.action: connection, observer.vendor: Fortinet}
+    if:
+      - {if: 'fortinet.action:(deny or blocked or dropped or block)', set: {event.outcome: failure}}
+      - {if: 'fortinet.action:(accept or close or passthrough)', set: {event.outcome: success}}
+      - {if: 'fortinet.subtype:ips', set: {event.category: intrusion_detection, event.action: ids_alert}}
+
+  - id: web.access
+    name: nginx and Apache access log
+    contains: 'HTTP/'
+    set: {event.category: web, event.action: http_request}
+    patterns:
+      - re: '^(?<source__ip>\S+) \S+ (?<user__name>\S+) \[(?<time>[^\]]+)\] "(?<http__request__method>[A-Z]+) (?<url__original>[^"]*?) HTTP/[\d.]+" (?<http__response__status_code>\d{3}) (?<http__response__bytes>\d+|-)(?: "(?<http__request__referrer>[^"]*)" "(?<user_agent__original>(?:[^"\\]|\\.)*)")?'
+
+  - id: cef
+    name: Common Event Format
+    contains: 'CEF:'
+    reader: cef
+    prefix: cef
+    time: [cef.rt, cef.end, cef.start]
+    fields:
+      host.name: [cef.dvchost, cef.dvc]
+      source.ip: [cef.src]
+      destination.ip: [cef.dst]
+      source.port: [cef.spt]
+      destination.port: [cef.dpt]
+      user.name: [cef.suser, cef.duser]
+      process.name: [cef.sproc, cef.dproc]
+      file.name: [cef.fname]
+      file.path: [cef.filePath]
+      url.full: [cef.request]
+      http.request.method: [cef.requestMethod]
+      network.transport: [cef.proto]
+      event.code: [cef.signature]
+      rule.name: [cef.name]
+      observer.vendor: [cef.vendor]
+      observer.product: [cef.product]
+      event.outcome: [cef.outcome]
+      source.bytes: [cef.out]
+      destination.bytes: [cef.in]
+    set: {event.category: network, event.action: device_event}
+    if:
+      - {if: 'cef.act:(block* or deny* or drop* or reject*)', set: {event.outcome: failure}}
+      - {if: 'cef.act:(allow* or accept* or permit*)', set: {event.outcome: success}}
+
+  - id: leef
+    name: Log Event Extended Format
+    contains: 'LEEF:'
+    reader: leef
+    prefix: leef
+    time: [leef.devTime]
+    fields:
+      source.ip: [leef.src]
+      destination.ip: [leef.dst]
+      source.port: [leef.srcPort]
+      destination.port: [leef.dstPort]
+      user.name: [leef.usrName]
+      network.transport: [leef.proto]
+      event.code: [leef.event_id]
+      observer.vendor: [leef.vendor]
+      observer.product: [leef.product]
+    set: {event.category: network, event.action: device_event}
+
+json:
+  - id: windows
+    name: Windows Security, Sysmon and PowerShell
+    when_any: [EventID, winlog.event_id, Event.System.EventID, event_id]
+    prefix: winlog
+    lift: [winlog.event_data, EventData, Event.EventData, Event.System, winlog]
+    time: [winlog.UtcTime, winlog.TimeCreated, winlog.TimeCreated.SystemTime, winlog.TimeCreated._SystemTime, winlog.TimeCreated._attributes.SystemTime, 'winlog.@timestamp', winlog.EventTime]
+    fields:
+      event.code: [winlog.EventID, winlog.event_id, winlog.EventID._text]
+      host.name: [winlog.Computer, winlog.computer_name, winlog.Hostname, winlog.host.name]
+      winlog.channel: [winlog.Channel]
+      winlog.provider_name: [winlog.ProviderName, winlog.SourceName, winlog.Provider._Name, winlog.Provider._attributes.Name, winlog.Provider.Name]
+      user.name: [winlog.TargetUserName, winlog.User, winlog.SubjectUserName, winlog.AccountName]
+      user.domain: [winlog.TargetDomainName, winlog.SubjectDomainName]
+      source.ip: [winlog.IpAddress, winlog.SourceIp, winlog.ClientAddress]
+      source.port: [winlog.IpPort, winlog.SourcePort]
+      destination.ip: [winlog.DestinationIp]
+      destination.port: [winlog.DestinationPort]
+      destination.domain: [winlog.DestinationHostname]
+      network.transport: [winlog.Protocol]
+      process.executable: [winlog.Image, winlog.NewProcessName, winlog.SourceImage, winlog.ProcessName]
+      process.command_line: [winlog.CommandLine, winlog.ScriptBlockText, winlog.ServiceFileName, winlog.ImagePath]
+      process.pid: [winlog.ProcessId, winlog.NewProcessId]
+      process.parent.executable: [winlog.ParentImage, winlog.ParentProcessName]
+      process.parent.command_line: [winlog.ParentCommandLine]
+      process.target.executable: [winlog.TargetImage]
+      process.granted_access: [winlog.GrantedAccess]
+      process.working_directory: [winlog.CurrentDirectory]
+      hashes: [winlog.Hashes]
+      file.path: [winlog.TargetFilename, winlog.ObjectName]
+      registry.path: [winlog.TargetObject]
+      registry.value: [winlog.Details]
+      dns.question.name: [winlog.QueryName]
+      service.name: [winlog.ServiceName]
+      logon.type: [winlog.LogonType]
+      group.name: [winlog.GroupName]
+    set: {host.os.type: windows, event.category: host, event.action: windows_event}
+    codes:
+      by: event.code
+      '4624': {event.category: authentication, event.action: logon, event.outcome: success}
+      '4625': {event.category: authentication, event.action: logon, event.outcome: failure}
+      '4634': {event.category: authentication, event.action: logoff}
+      '4648': {event.category: authentication, event.action: explicit_credentials}
+      '4672': {event.category: authentication, event.action: special_privileges}
+      '4688': {event.category: process, event.action: process_start}
+      '4697': {event.category: configuration, event.action: service_installed}
+      '4698': {event.category: configuration, event.action: scheduled_task_created}
+      '4719': {event.category: configuration, event.action: audit_policy_changed}
+      '4720': {event.category: iam, event.action: user_created, user.name: $winlog.SubjectUserName, user.target.name: $winlog.TargetUserName}
+      '4722': {event.category: iam, event.action: user_enabled, user.name: $winlog.SubjectUserName, user.target.name: $winlog.TargetUserName}
+      '4724': {event.category: iam, event.action: password_reset, user.name: $winlog.SubjectUserName, user.target.name: $winlog.TargetUserName}
+      '4726': {event.category: iam, event.action: user_deleted, user.name: $winlog.SubjectUserName, user.target.name: $winlog.TargetUserName}
+      '4728': {event.category: iam, event.action: group_member_added, user.name: $winlog.SubjectUserName, user.target.name: $winlog.MemberName, group.name: $winlog.TargetUserName}
+      '4732': {event.category: iam, event.action: group_member_added, user.name: $winlog.SubjectUserName, user.target.name: $winlog.MemberName, group.name: $winlog.TargetUserName}
+      '4740': {event.category: iam, event.action: user_locked}
+      '4756': {event.category: iam, event.action: group_member_added, user.name: $winlog.SubjectUserName, user.target.name: $winlog.MemberName, group.name: $winlog.TargetUserName}
+      '4768': {event.category: authentication, event.action: kerberos_ticket_requested}
+      '4769': {event.category: authentication, event.action: kerberos_service_ticket}
+      '4771': {event.category: authentication, event.action: kerberos_preauth_failed, event.outcome: failure}
+      '4776': {event.category: authentication, event.action: ntlm_validation}
+      '5140': {event.category: file, event.action: share_accessed}
+      '1102': {event.category: configuration, event.action: log_cleared}
+      '104': {event.category: configuration, event.action: log_cleared}
+      '7045': {event.category: configuration, event.action: service_installed}
+      '4103': {event.category: process, event.action: script_run}
+      '4104': {event.category: process, event.action: script_run}
+      '5001': {event.category: configuration, event.action: security_tool_disabled}
+      '1116': {event.category: malware, event.action: malware_found}
+      '1117': {event.category: malware, event.action: malware_blocked}
+    if:
+      - {if: 'winlog.channel:*Sysmon* or winlog.provider_name:*Sysmon*', set: {event.dataset: windows.sysmon}}
+      - {if: 'winlog.channel:Security', set: {event.dataset: windows.security}}
+      - {if: 'winlog.channel:*PowerShell*', set: {event.dataset: windows.powershell}}
+      - {if: 'winlog.channel:*Defender*', set: {event.dataset: windows.defender}}
+      - {if: 'winlog.channel:System', set: {event.dataset: windows.system}}
+      - {if: 'event.dataset:windows.sysmon and event.code:1', set: {event.category: process, event.action: process_start}}
+      - {if: 'event.dataset:windows.sysmon and event.code:3', set: {event.category: network, event.action: connection, event.outcome: success}}
+      - {if: 'event.dataset:windows.sysmon and event.code:7', set: {event.category: process, event.action: image_loaded}}
+      - {if: 'event.dataset:windows.sysmon and event.code:8', set: {event.category: process, event.action: remote_thread}}
+      - {if: 'event.dataset:windows.sysmon and event.code:10', set: {event.category: process, event.action: process_access}}
+      - {if: 'event.dataset:windows.sysmon and event.code:11', set: {event.category: file, event.action: file_create}}
+      - {if: 'event.dataset:windows.sysmon and event.code:(12 or 13 or 14)', set: {event.category: registry, event.action: registry_set}}
+      - {if: 'event.dataset:windows.sysmon and event.code:22', set: {event.category: dns, event.action: dns_query}}
+      - {if: 'event.dataset:windows.sysmon and event.code:(23 or 26)', set: {event.category: file, event.action: file_delete}}
+
+  - id: aws.cloudtrail
+    name: AWS CloudTrail
+    when: [eventSource, eventName, awsRegion]
+    prefix: aws
+    time: [aws.eventTime]
+    fields:
+      event.code: [aws.eventName]
+      event.provider: [aws.eventSource]
+      user.name: [aws.userIdentity.userName, aws.userIdentity.sessionContext.sessionIssuer.userName, aws.userIdentity.principalId, aws.userIdentity.type]
+      user.target.name: [aws.requestParameters.userName]
+      source.ip: [aws.sourceIPAddress]
+      user_agent.original: [aws.userAgent]
+      cloud.region: [aws.awsRegion]
+      cloud.account.id: [aws.recipientAccountId, aws.userIdentity.accountId]
+      event.reason: [aws.errorMessage]
+    set: {event.category: cloud, event.action: api_call, event.outcome: success, cloud.provider: aws}
+    codes:
+      by: event.code
+      ConsoleLogin: {event.category: authentication, event.action: logon}
+      CreateUser: {event.category: iam, event.action: user_created}
+      DeleteUser: {event.category: iam, event.action: user_deleted}
+      CreateAccessKey: {event.category: iam, event.action: access_key_created}
+      CreateLoginProfile: {event.category: iam, event.action: password_reset}
+      AddUserToGroup: {event.category: iam, event.action: group_member_added}
+      AttachUserPolicy: {event.category: iam, event.action: role_granted}
+      AttachRolePolicy: {event.category: iam, event.action: role_granted}
+      PutUserPolicy: {event.category: iam, event.action: role_granted}
+      DeactivateMFADevice: {event.category: iam, event.action: mfa_disabled}
+      StopLogging: {event.category: configuration, event.action: logging_stopped}
+      DeleteTrail: {event.category: configuration, event.action: logging_stopped}
+      DeleteDetector: {event.category: configuration, event.action: security_tool_disabled}
+      AuthorizeSecurityGroupIngress: {event.category: configuration, event.action: firewall_opened}
+      PutBucketPolicy: {event.category: configuration, event.action: bucket_policy_changed}
+      PutBucketAcl: {event.category: configuration, event.action: bucket_policy_changed}
+      DeletePublicAccessBlock: {event.category: configuration, event.action: bucket_policy_changed}
+    if:
+      - {if: 'aws.errorCode:* or aws.responseElements.ConsoleLogin:Failure', set: {event.outcome: failure}}
+      - {if: 'aws.userIdentity.type:Root', set: {user.name: root}}
+
+  - id: okta.system
+    name: Okta System Log
+    when: [eventType, published, actor.alternateId]
+    prefix: okta
+    time: [okta.published]
+    fields:
+      event.code: [okta.eventType]
+      user.name: [okta.actor.alternateId]
+      user.target.name: [okta.target.alternateId]
+      source.ip: [okta.client.ipAddress]
+      source.geo.country: [okta.client.geographicalContext.country]
+      source.geo.city: [okta.client.geographicalContext.city]
+      user_agent.original: [okta.client.userAgent.rawUserAgent]
+      event.reason: [okta.outcome.reason]
+    set: {event.category: iam, event.action: identity_event, cloud.provider: okta}
+    codes:
+      by: event.code
+      user.session.start: {event.category: authentication, event.action: logon}
+      user.authentication.sso: {event.category: authentication, event.action: app_opened}
+      user.authentication.auth_via_mfa: {event.category: authentication, event.action: mfa_challenge}
+      user.mfa.okta_verify.deny_push: {event.category: authentication, event.action: mfa_challenge}
+      user.account.privilege.grant: {event.action: role_granted}
+      group.privilege.grant: {event.action: role_granted}
+      user.mfa.factor.deactivate: {event.action: mfa_disabled}
+      user.mfa.factor.reset_all: {event.action: mfa_disabled}
+      user.lifecycle.create: {event.action: user_created}
+      user.account.reset_password: {event.action: password_reset}
+      system.api_token.create: {event.action: access_key_created}
+      policy.lifecycle.deactivate: {event.category: configuration, event.action: security_tool_disabled}
+    if:
+      - {if: 'okta.outcome.result:SUCCESS or okta.outcome.result:ALLOW', set: {event.outcome: success}}
+      - {if: 'okta.outcome.result:(FAILURE or DENY) or event.code:user.mfa.okta_verify.deny_push', set: {event.outcome: failure}}
+
+  - id: azure.signin
+    name: Microsoft Entra ID sign-ins
+    when: [userPrincipalName, status.errorCode, ipAddress]
+    prefix: azure
+    time: [azure.createdDateTime]
+    fields:
+      event.code: [azure.status.errorCode]
+      user.name: [azure.userPrincipalName]
+      source.ip: [azure.ipAddress]
+      source.geo.country: [azure.location.countryOrRegion]
+      source.geo.city: [azure.location.city]
+      event.reason: [azure.status.failureReason]
+      user_agent.original: [azure.userAgent, azure.clientAppUsed]
+      service.name: [azure.appDisplayName]
+    set: {event.category: authentication, event.action: logon, event.outcome: failure, cloud.provider: azure}
+    if:
+      - {if: 'azure.status.errorCode:0', set: {event.outcome: success}}
+      - {if: 'azure.status.errorCode:(50074 or 50076 or 500121)', set: {event.action: mfa_challenge}}
+
+  - id: azure.audit
+    name: Microsoft Entra ID audit
+    when: [activityDisplayName, activityDateTime]
+    prefix: azure
+    time: [azure.activityDateTime]
+    fields:
+      event.code: [azure.activityDisplayName]
+      user.name: [azure.initiatedBy.user.userPrincipalName, azure.initiatedBy.app.displayName]
+      source.ip: [azure.initiatedBy.user.ipAddress]
+      user.target.name: [azure.targetResources.userPrincipalName, azure.targetResources.displayName]
+      event.outcome: [azure.result]
+    set: {event.category: iam, event.action: identity_event, cloud.provider: azure}
+    codes:
+      by: event.code
+      Add member to role: {event.action: role_granted}
+      Add user: {event.action: user_created}
+      Reset user password: {event.action: password_reset}
+      Disable Strong Authentication: {event.action: mfa_disabled}
+      Consent to application: {event.action: app_consent}
+      Delete conditional access policy: {event.category: configuration, event.action: security_tool_disabled}
+
+  - id: suricata.eve
+    name: Suricata EVE
+    when: [event_type, src_ip]
+    prefix: suricata
+    time: [suricata.timestamp]
+    fields:
+      source.ip: [suricata.src_ip]
+      destination.ip: [suricata.dest_ip]
+      source.port: [suricata.src_port]
+      destination.port: [suricata.dest_port]
+      network.transport: [suricata.proto]
+      host.name: [suricata.host]
+      rule.name: [suricata.alert.signature]
+      event.code: [suricata.alert.signature_id]
+      event.severity: [suricata.alert.severity]
+      dns.question.name: [suricata.dns.rrname, suricata.dns.queries.rrname]
+      url.domain: [suricata.http.hostname, suricata.tls.sni]
+      url.original: [suricata.http.url]
+      http.request.method: [suricata.http.http_method]
+      http.response.status_code: [suricata.http.status]
+      user_agent.original: [suricata.http.http_user_agent]
+      source.bytes: [suricata.flow.bytes_toserver]
+      destination.bytes: [suricata.flow.bytes_toclient]
+      file.hash.sha256: [suricata.fileinfo.sha256]
+    set: {event.category: network, event.action: network_event}
+    codes:
+      by: suricata.event_type
+      alert: {event.category: intrusion_detection, event.action: ids_alert}
+      dns: {event.category: dns, event.action: dns_query}
+      http: {event.category: web, event.action: http_request}
+      flow: {event.category: network, event.action: connection}
+    if:
+      - {if: 'suricata.alert.action:blocked', set: {event.outcome: failure}}
+
+  - id: zeek
+    name: Zeek
+    when: [id.orig_h, id.resp_h]
+    prefix: zeek
+    time: [zeek.ts]
+    fields:
+      source.ip: [zeek.id.orig_h]
+      destination.ip: [zeek.id.resp_h]
+      source.port: [zeek.id.orig_p]
+      destination.port: [zeek.id.resp_p]
+      network.transport: [zeek.proto]
+      network.protocol: [zeek.service]
+      source.bytes: [zeek.orig_bytes]
+      destination.bytes: [zeek.resp_bytes]
+      dns.question.name: [zeek.query]
+      url.domain: [zeek.host, zeek.server_name]
+      url.original: [zeek.uri]
+      http.request.method: [zeek.method]
+      http.response.status_code: [zeek.status_code]
+      user_agent.original: [zeek.user_agent]
+    set: {event.category: network, event.action: connection}
+    if:
+      - {if: 'zeek.query:*', set: {event.category: dns, event.action: dns_query}}
+      - {if: 'zeek.method:*', set: {event.category: web, event.action: http_request}}
+      - {if: 'zeek.conn_state:(REJ or S0)', set: {event.outcome: failure}}
+      - {if: 'zeek.conn_state:(SF or S1)', set: {event.outcome: success}}
+
+  - id: kubernetes.audit
+    name: Kubernetes audit
+    when: [auditID, verb, stage]
+    prefix: k8s
+    time: [k8s.requestReceivedTimestamp, k8s.stageTimestamp]
+    fields:
+      event.code: [k8s.verb]
+      user.name: [k8s.user.username]
+      source.ip: [k8s.sourceIPs]
+      user_agent.original: [k8s.userAgent]
+      http.response.status_code: [k8s.responseStatus.code]
+      url.original: [k8s.requestURI]
+      orchestrator.resource.type: [k8s.objectRef.resource]
+      orchestrator.resource.name: [k8s.objectRef.name]
+      orchestrator.namespace: [k8s.objectRef.namespace]
+      host.name: [k8s.cluster]
+    set: {event.category: cloud, event.action: api_call, cloud.provider: kubernetes}
+
+  - id: json
+    name: ECS or any other JSON
+    when: []
+    time: ['@timestamp', timestamp, time, ts, eventTime, datetime, date]
+    fields:
+      host.name: [host.name, hostname, host, computer, device, agent.name]
+      user.name: [user.name, username, user, userName, account, user_name]
+      source.ip: [source.ip, src_ip, srcip, src, sourceIP, source_ip, client_ip, clientip, remote_addr, ip]
+      destination.ip: [destination.ip, dst_ip, dstip, dst, dest_ip, destinationIP, destination_ip]
+      source.port: [source.port, src_port, spt]
+      destination.port: [destination.port, dst_port, dest_port, dpt]
+      event.action: [event.action, action, event_name, eventName, activity]
+      event.outcome: [event.outcome, outcome, result]
+      event.code: [event.code, event_code, code]
+      process.name: [process.name, process, process_name]
+      process.command_line: [process.command_line, cmdline, command_line, command]
+      url.full: [url.full, url]
+      http.response.status_code: [http.response.status_code, status_code, status]
+      http.request.method: [http.request.method, method]
+      url.original: [url.original, path, uri]
+      user_agent.original: [user_agent.original, user_agent, userAgent]
+      dns.question.name: [dns.question.name, query]
+      file.path: [file.path, filepath]
+      file.hash.sha256: [file.hash.sha256, sha256]
+      log.level: [log.level, level, severity]
