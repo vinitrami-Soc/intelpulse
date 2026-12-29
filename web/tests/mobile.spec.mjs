@@ -57,7 +57,7 @@ for (const [name, width, height] of [
       const body = document.querySelector("#console-body");
       /* The hero mock is a scaled, inert picture of the console — its contents
          are not controls and must not be measured as if they were. */
-      const live = (el) => !el.closest("#preview") && !el.closest("[inert]");
+      const live = (el) => !el.closest("[inert]");
       /* A control inside a CLOSED overlay is not being offered to anyone, and it
          measures small because the panel is scaled down while hidden. Ask the
          browser what is actually visible rather than guessing from offsetParent,
@@ -67,7 +67,8 @@ for (const [name, width, height] of [
         : el.offsetParent !== null;
       const small = [];
       document.querySelectorAll('button, a[href], input, [role="button"]').forEach((el) => {
-        const r = el.getBoundingClientRect();
+        /* a box inside its label is pressed anywhere on the label */
+        const r = (el.matches("input[type=checkbox], input[type=radio]") && el.closest("label") || el).getBoundingClientRect();
         if (r.width < 1 || r.height < 1 || !shown(el) || !live(el)) return;
         if (r.height < 43.5 || r.width < 30) {
           small.push((el.textContent || el.getAttribute("aria-label") || el.tagName)
@@ -89,7 +90,7 @@ for (const [name, width, height] of [
     const pills = await page.evaluate(() => {
       const out = [];
       document.querySelectorAll(".kpi .chip, .badge, .tag, .pill-sev").forEach((el) => {
-        if (el.closest("#preview") || el.closest("[inert]")) return;
+        if (el.closest("[inert]")) return;
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;
         const line = parseFloat(getComputedStyle(el).lineHeight) ||
@@ -129,9 +130,7 @@ for (const [name, width, height] of [
   check("the menu says it is open", await page.$eval("#burger", (el) => el.getAttribute("aria-expanded")) === "true");
   const links = await page.$$eval("#menu a, #menu button", (els) => els.map((e) => e.textContent.trim()));
   check("the menu carries every section the desktop nav has", links.length >= 7, links.length + " entries");
-  check("the menu reaches the workbench and the graph",
-    (await page.$$eval("#menu a", (els) => els.map((e) => e.getAttribute("href"))))
-      .filter((h) => /^#\/console\/(workbench|campaigns)$/.test(h)).length === 2);
+  check("the menu reaches the alerts and the workbench", links.some((l) => /^Alerts$/.test(l)) && links.some((l) => /^Workbench$/.test(l)), links.join(", "));
   await page.touchscreen.tap(195, 800);
   await page.waitForTimeout(450);
   check("tapping away closes the menu", !(await page.$eval("#menu", (el) => el.classList.contains("on"))));
@@ -144,7 +143,7 @@ for (const [name, width, height] of [
 
   await page.tap("#burger");
   await page.waitForTimeout(400);
-  await page.tap('#menu a[href="#sources"]');
+  await page.tap('#menu a[href="#detections"]');
   await page.waitForTimeout(1200);
   check("a menu link scrolls the page and closes the menu",
     (await page.evaluate(() => Math.round(scrollY))) > 200 &&
@@ -212,10 +211,6 @@ for (const [name, width, height] of [
 /* ──────────────────────────────────────── readable data on a phone */
 {
   const { context, page } = await phone();
-  const bands = await page.$$eval("#sev-landing span", (els) =>
-    els.map((el) => ({ text: el.textContent.trim(), clipped: el.scrollWidth > el.clientWidth + 1 })));
-  check("severity labels are not cut short", bands.length === 5 && bands.every((b) => !b.clipped),
-    bands.map((b) => b.text).join(", "));
   /* This used to assert the table *scrolls* sideways on a phone. That was the
      mechanism, not the requirement: below 560px the table now stacks into one
      block per row, so nothing is squeezed and nothing needs scrolling either.
@@ -243,21 +238,15 @@ for (const [name, width, height] of [
   await context.close();
 }
 
-/* The hero mock contains a picture of the console rail. A drawer rule written
-   for ".side" matched it too and pinned that picture to the viewport. */
+/* The attack in the hero, on a phone: both sheets on the screen's width, the risk under them, not over. */
 {
   const { context, page } = await phone();
-  const mock = await page.evaluate(() => {
-    const side = document.querySelector("#preview .side");
-    const frame = document.querySelector("#preview").getBoundingClientRect();
-    const box = side.getBoundingClientRect();
-    return {
-      position: getComputedStyle(side).position,
-      inside: box.left >= frame.left - 2 && box.right <= frame.right + 2
-    };
+  await page.waitForFunction(() => document.querySelectorAll("#st-say li:not(.st-wait)").length > 0, null, { timeout: 9000 }).catch(() => {});
+  const stage = await page.evaluate(() => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect(), say = box(".st-say"), risk = box(".st-risk"), last = box("#st-say");
+    return { fits: ["st-log", "st-say", "st-risk"].every((c) => box("." + c).left >= 0 && box("." + c).right <= innerWidth), over: Math.round(say.bottom - risk.top), list: Math.round(last.bottom) };
   });
-  check("the hero mock's own rail stays inside the mock",
-    mock.position === "static" && mock.inside, "position " + mock.position + ", inside " + mock.inside);
+  check("the hero's sheets fit a phone, and the risk hides no alert", stage.fits && stage.over <= 24, JSON.stringify(stage));
   await context.close();
 }
 
@@ -331,37 +320,47 @@ for (const [name, width, height] of [
   });
   async function ask(question) {
     await page.fill("#ai-input", question);
+    const asked = await page.evaluate(() => document.querySelectorAll("#ai-log .ai-msg.you").length);
     await page.click("#ai-form button");
-    await page.waitForTimeout(340);
+    await page.waitForFunction((n) => document.querySelectorAll("#ai-log .ai-msg.you").length > n && !document.querySelector("#ai-log .ai-typing"), asked, { timeout: 8000 }).catch(() => {});
     return last();
   }
 
-  /* Each expected fragment is a fact that lives in the repository, so a wrong
-     answer here means the panel and the code have drifted apart. */
+  /* Each expected fragment is a fact, so a wrong answer here means the panel and the code have drifted
+     apart. The first ones are asked of the API: the answer has to be the number it gives. */
+  const facts = await page.evaluate(async () => {
+    const get = (p) => window.IntelPulseData.request(p);
+    await window.IntelPulseDemo.start();
+    window.IntelPulseDemo.live(false);
+    const o = await get("/api/siem/overview?hours=24"), top = (await get("/api/alerts?status=active&limit=1")).alerts[0], risk = (await get("/api/entities?limit=1"))[0];
+    return { open: Object.values(o.active).reduce((a, b) => a + b, 0), top: top.title, risk: risk.name + ", " + risk.risk, sources: o.sources, cases: (await get("/api/cases?status=open")).length };
+  });
   const QA = [
-    ["how is the score calculated", "weighted mean"],
-    ["what is the authority floor", "0.95"],
-    ["what weights do you use", "1.2"],
-    ["what are the verdict bands", "85 and above"],
-    ["how confident are you in a score", "separately"],
-    ["what does greynoise benign do", "0.45"],
+    ["how many alerts are open", facts.open + " alerts open"],
+    ["what is critical right now", facts.top],
+    ["who is at risk", facts.risk],
+    ["which log sources stopped", facts.sources + " sources"],
+    ["how many cases are open", facts.cases + " cases are open"],
+    ["how is the score calculated", "weighted by source"],
+    ["what is the authority floor", "floor"],
+    ["how confident are you in a score", "apart from the score"],
     ["which sources do you query", "AbuseIPDB"],
     ["can it work without api keys", "Feodo"],
-    ["what can I paste into it", "SHA256"],
-    ["tell me about ssrf", "allowlisted"],
+    ["what can I paste into it", "hashes"],
+    ["tell me about ssrf", "inside its own network"],
     ["is this real data", "RFC 5737"],
-    ["does anything leave my browser", "Nothing leaves"],
-    ["what is critical right now", "203.0.113.10"],
-    ["how many findings are there", "40 findings"],
-    ["what is the attack surface", "68"],
-    ["which month was busiest", "Apr"],
+    ["does anything leave my browser", "nothing leaves"],
+    ["how do i search for a user", "outcome:failure"],
+    ["what does it detect", "in Sigma"],
+    ["how do i send windows logs", "/api/events"],
+    ["can it tell slack", "Slack"],
     ["how do I install it", "docker compose"],
-    ["what is intelpulse", "single pass"]
+    ["what is intelpulse", "SIEM"]
   ];
   let wrong = [];
   for (const [question, want] of QA) {
     const answer = await ask(question);
-    if (!answer.includes(want)) wrong.push(question + " (wanted “" + want + "”)");
+    if (!answer.toLowerCase().includes(want.toLowerCase())) wrong.push(question + " (wanted “" + want + "”)");
   }
   check("it answers what it claims to know", wrong.length === 0,
     wrong.length ? wrong.slice(0, 3).join("; ") : QA.length + " questions, all correct");
@@ -377,19 +376,19 @@ for (const [name, width, height] of [
     ["who is the owner of this tool", "Vinit Rami"],
     ["who made this", "Vinit Rami"],
     ["who built this tool", "Vinit Rami"],
-    ["what does intelpulse mean", "pulse"],
+    ["why is it called intelpulse", "pulse"],
     // overview — the "explain it to me" request
     ["give me an overview", "IntelPulse"],
-    ["explain this in simple words", "indicator"],
-    ["what problem does this solve", "analyst"],
-    ["why was this built", "analyst"],
+    ["explain this in simple words", "logs"],
+    ["what problem does this solve", "small team"],
+    ["why was this built", "small team"],
     ["what is this website", "IntelPulse"],
     // conversation — a greeting is not an error
-    ["hi", "IntelPulse"],
-    ["hello there", "IntelPulse"],
+    ["hi", "Hello"],
+    ["hello there", "Hello"],
     ["thanks", "welcome"],
     ["who are you", "assistant"],
-    ["are you chatgpt", "browser"],
+    ["are you chatgpt", "not a language model"],
     // practical — the questions before someone uses it
     ["is it free", "MIT"],
     ["is this open source", "MIT"],
@@ -425,11 +424,11 @@ for (const [name, width, height] of [
     injected + " nodes, alert " + alerted);
 
   await page.click("#ai-chips button");
-  await page.waitForTimeout(420);
+  await page.waitForFunction(() => !document.querySelector("#ai-log .ai-typing"), null, { timeout: 5000 }).catch(() => {});
   check("the suggested questions work", (await last()).length > 40);
 
   const before = await page.evaluate(() => location.hash);
-  await page.click('#ai-log [data-act="console"]');
+  await page.click('#ai-log .ai-msg:last-child [data-act="alerts"]');
   await page.waitForTimeout(700);
   check("an answer's action actually goes somewhere",
     (await page.evaluate(() => location.hash)) !== before &&

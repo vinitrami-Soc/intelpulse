@@ -37,6 +37,7 @@ const read = (name) => readFileSync(join(assets, name), "utf8");
 const SUITE_CSS = read("suite.css");
 const TOKENS_CSS = read("tokens.css");
 const CONSOLE_CSS = read("console.css");
+const SITE_CSS = read("site.css");
 const SOURCES = ["charts.js", "console-panes.js", "console-server.js", "console-admin.js", "account.js", "data.js", "siem-panes.js", "console-shell.js", "demo-live.js"].map((name) => [name, read(name)]);
 
 /** Strip comments so a hex quoted in prose does not fail the build. */
@@ -86,9 +87,11 @@ test("the workbench and graph styles take their colour from tokens", () => {
   assert.deepEqual(offenders, [], "raw hex in workbench or graph rules: " + JSON.stringify(offenders));
 });
 
-test("the console's stylesheet has no colour of its own", () => {
-  const css = stripComments(CONSOLE_CSS);
-  assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|\b(?:rgba?|hsla?|oklch)\([^)]*\)/g) || [], [], "console.css takes every colour from suite.css");
+test("the console's and the front page's stylesheets have no colour of their own", () => {
+  for (const [name, sheet] of [["console.css", CONSOLE_CSS], ["site.css", SITE_CSS]]) {
+    const css = stripComments(sheet);
+    assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|\b(?:rgba?|hsla?|oklch)\([^)]*\)/g) || [], [], name + " takes every colour from suite.css");
+  }
 });
 
 test("component JavaScript never hard-codes a colour", () => {
@@ -127,8 +130,8 @@ test("every severity has a token in both themes", () => {
 });
 
 test("only transform and opacity are animated", () => {
-  for (const css of [SUITE_CSS, CONSOLE_CSS]) assert.doesNotMatch(css, /transition:\s*all/, "transition: all is forbidden");
-  const keyframeBodies = extractBlocks(stripComments(SUITE_CSS + CONSOLE_CSS), "@keyframes");
+  for (const css of [SUITE_CSS, CONSOLE_CSS, SITE_CSS]) assert.doesNotMatch(css, /transition:\s*all/, "transition: all is forbidden");
+  const keyframeBodies = extractBlocks(stripComments(SUITE_CSS + CONSOLE_CSS + SITE_CSS), "@keyframes");
   assert.ok(keyframeBodies.length >= 4, "found only " + keyframeBodies.length + " @keyframes");
   const animatable = /^(transform|opacity|translate|scale|rotate|box-shadow|background|content|)$/;
   for (const body of keyframeBodies) {
@@ -143,7 +146,7 @@ test("only transform and opacity are animated", () => {
 });
 
 test("reduced motion, forced colours and coarse pointers are all handled", () => {
-  for (const css of [SUITE_CSS, CONSOLE_CSS]) {
+  for (const css of [SUITE_CSS, CONSOLE_CSS, SITE_CSS]) {
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
     assert.match(css, /@media \(forced-colors: active\)/);
     assert.match(css, /@media \(pointer: coarse\)/);
@@ -182,7 +185,7 @@ test("suite.css carries the severity and ramp values exactly as validated", () =
 const PAGES = ["index.html", "workbench.html", "explorer.html", "product.html", "privacy.html", "help.html",
   "about.html", "terms.html"]
   .map((name) => [name, readFileSync(join(here, "..", name), "utf8")]);
-const SHEETS = [["suite.css", SUITE_CSS], ["console.css", CONSOLE_CSS]];
+const SHEETS = [["suite.css", SUITE_CSS], ["console.css", CONSOLE_CSS], ["site.css", SITE_CSS]];
 
 test("no focus outline is removed without a visible replacement", () => {
   for (const [name, css] of SHEETS) {

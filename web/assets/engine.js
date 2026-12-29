@@ -395,11 +395,27 @@
   }
   const code = (value) => "`" + defang(String(value)).replace(/`/g, "%60") + "`";
 
-  function executiveSummary(indicators, verdict, score, markdown) {
+  /* What to do about the alert a case was opened from, and the level its ticket is filed at. Threat
+     intelligence judges the indicators; the alert judged the behaviour, and one whose indicators nobody
+     has seen before is no less urgent for it. Word for word with backend/app/reporting.py. */
+  const ALERT_STEPS = [
+    "Confirm the activity in the alert above on the hosts it names, from the sender's evidence, before closing anything.",
+    "Isolate the hosts the alert names from the network and capture volatile memory before any reimage.",
+    "Reset the passwords of the accounts the alert names, revoke their sessions and tokens, and review recent MFA and help-desk changes to them.",
+    "Hunt for the alert's ATT&CK techniques across the estate, starting with the hosts its accounts logged on to.",
+    "Raise a major-incident bridge and notify the on-call incident manager."
+  ];
+  const ALERT_ACTIONS = { medium: [0, 3], high: [0, 1, 2, 3], critical: [0, 1, 2, 3, 4] };
+  const LEVELS_UP = ["allowlisted", "informational", "low", "medium", "high", "critical"];
+  function alertActions(alert) { const level = String((alert || {}).severity); return (Object.prototype.hasOwnProperty.call(ALERT_ACTIONS, level) ? ALERT_ACTIONS[level] : []).map((n) => ALERT_STEPS[n]); }
+  function ticketLevel(verdict, alert) { const sent = LEVELS_UP.indexOf(String((alert || {}).severity)); return sent > LEVELS_UP.indexOf(verdict) ? LEVELS_UP[sent] : verdict; }
+
+  function executiveSummary(indicators, verdict, score, markdown, alert) {
     const label = markdown ? mdText : cleanLabel;
-    if (!indicators.length) return "No indicators were extracted from the supplied input.";
+    const raised = alertActions(alert).length ? label(alert.severity, 20).toUpperCase() + " severity from " + label(alert.source, 40) + " sets the priority." : "";
+    if (!indicators.length) return raised ? "The alert carried no indicator threat intelligence could look up; its " + raised : "No indicators were extracted from the supplied input.";
     const actionable = indicators.filter((i) => i.score >= THRESHOLDS.medium);
-    const families = Array.from(new Set([].concat.apply([], indicators.map((i) => i.malware_families || []))));
+    const families = Array.from(new Set([].concat.apply([], indicators.map((i) => i.malware_families || [])))).sort();
     const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
     let lead = count(indicators.length, "indicator") + (indicators.length === 1 ? " was" : " were") +
       " checked against the configured intelligence sources, and the worst scored " + score + "/100 (" +
@@ -410,6 +426,8 @@
         " actionable, led by " + code(worst.value) +
         " (" + worst.verdict.toUpperCase() + ", " + worst.score + "/100, confidence " +
         Math.round(worst.confidence * 100) + "%).";
+    } else if (raised) {
+      lead += " No indicator reached the actionable threshold on its own; the alert's " + raised;
     } else {
       lead += " No indicator reached the actionable threshold; treat this as informational.";
     }
@@ -435,8 +453,8 @@
   function bottomLine(verdict) { return BOTTOM_LINE[verdict] || BOTTOM_LINE.low; }
 
   /* markdown: the indicator as a code span (the ticket); otherwise as plain defanged text. */
-  function firstSteps(indicators, markdown) {
-    const steps = [];
+  function firstSteps(indicators, markdown, alert) {
+    const steps = alertActions(alert).slice(0, 2);
     const acting = byScore(indicators).filter((i) => !["informational", "allowlisted", "low"].includes(i.verdict));
     const queues = acting.map((i) => (i.containment || []).filter((a) => perIndicator(i, a)));
     while (steps.length < FIRST_STEPS && queues.some((q) => q.length)) {
@@ -473,8 +491,8 @@
   /* The containment checklist, by indicator, worst first: what is done to each indicator
      (block this address, then that one) repeats under it; a case-wide step (the bridge, a
      hunt for one family) is said once. The Markdown ticket and the printed report share it. */
-  function checklist(indicators) {
-    const seen = new Set();
+  function checklist(indicators, said) {
+    const seen = new Set(said || []);
     return byScore(indicators || []).filter((i) => !["informational", "allowlisted"].includes(i.verdict)).map((i) => ({
       indicator: i,
       actions: (i.containment || []).filter((action) => {
@@ -487,13 +505,13 @@
 
   /* Everything the report's first page says, for the Markdown ticket and the printed report alike. */
   function briefing(result) {
-    const indicators = result.indicators || [];
+    const indicators = result.indicators || [], filed = ticketLevel(result.verdict, result.alert);
     const actionable = indicators.filter((i) => i.score >= THRESHOLDS.medium).length;
     return {
-      priority: SEVERITY_SLA[result.verdict] || "P4",
-      bottomLine: bottomLine(result.verdict),
-      found: executiveSummary(indicators, result.verdict, result.score, false),
-      steps: firstSteps(indicators, false),
+      priority: SEVERITY_SLA[filed] || "P4",
+      bottomLine: bottomLine(filed),
+      found: executiveSummary(indicators, result.verdict, result.score, false, result.alert),
+      steps: firstSteps(indicators, false, result.alert),
       sure: howSure(indicators),
       actionable: actionable,
       levels: "critical " + THRESHOLDS.critical + " and up, high " + THRESHOLDS.high + " to " + (THRESHOLDS.critical - 1) +
@@ -502,9 +520,29 @@
     };
   }
 
+  /* What the alert said, before what threat intelligence says about it. Every field is its sender's. */
+  const utc = (value) => { const t = new Date(/^\d+(\.\d+)?$/.test(String(value)) ? Number(value) * 1000 : value); return Number.isNaN(t.getTime()) ? mdText(value, 40) : t.toISOString().slice(0, 19).replace("T", " "); };
+  function alertLines(alert) {
+    const lines = ["## Alert from " + mdText(alert.source, 40), ""], evidence = alert.input_deleted_at ? [] : alert.evidence || [], entities = alert.entities || [], techniques = alert.attack_techniques || [];
+    if (alert.input_deleted_at) lines.push("_The alert's description and evidence were deleted on " + mdText(alert.input_deleted_at, 10) + " under the retention policy._", "");
+    else if (alert.description) lines.push(mdText(alert.description, 2000), "");
+    lines.push("| Field | Value |", "| --- | --- |", "| Alert ID | " + mdText(alert.alert_id, 200) + " |", "| Severity (sender) | **" + mdText(alert.severity, 20).toUpperCase() + "** |");
+    if (entities.length) lines.push("| Entities | " + entities.slice(0, 20).map((e) => mdText(e.kind, 20) + " " + mdText(e.name, 200)).join(", ") + " |");
+    if (techniques.length) lines.push("| MITRE ATT&CK | " + techniques.slice(0, 20).map((t) => mdText(t, 20)).join(", ") + " |");
+    if (alert.first_seen) lines.push("| First seen | " + utc(alert.first_seen) + " UTC |");
+    if (alert.last_seen) lines.push("| Last seen | " + utc(alert.last_seen) + " UTC |");
+    lines.push("");
+    if (!evidence.length) return lines;
+    lines.push("| Time (UTC) | What | Detail |", "| --- | --- | --- |");
+    evidence.slice(0, 50).forEach((e) => lines.push("| " + (e.time ? utc(e.time) : "") + " | " + mdText(e.label, 200) + " | " + mdText(e.text, 400) + " |"));
+    lines.push("");
+    if (evidence.length > 50) lines.push((evidence.length - 50) + " more evidence item(s) are stored with the case.", "");
+    return lines;
+  }
+
   function toMarkdown(result, options) {
     options = options || {};
-    const brief = briefing(result);
+    const brief = briefing(result), alert = result.alert || null;
     const now = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
     const sorted = result.indicators.slice().sort((a, b) => b.score - a.score);
     const lines = [
@@ -517,15 +555,16 @@
       "| Generated | " + now + " |",
       "| Analyst | " + (options.analyst ? mdText(options.analyst, 120) : "IntelPulse (automated)") + " |",
       "| Severity | **" + result.verdict.toUpperCase() + "** (" + result.score + "/100) |",
-      "| Priority | " + (SEVERITY_SLA[result.verdict] || "P4") + " |",
+      "| Priority | " + brief.priority + " |",
       "| Indicators | " + result.indicators.length + " |",
-      "| Enrichment time | " + result.duration_ms + " ms |",
-      "", "## 1. Executive summary", "",
+      "| Enrichment time | " + result.duration_ms + " ms |"
+    ].concat(alert ? ["| Alert | " + mdText(alert.source, 40) + ", " + mdText(alert.severity, 20).toUpperCase() + " |", ""].concat(alertLines(alert)) : [""], [
+      "## 1. Executive summary", "",
       "**Bottom line:** " + brief.bottomLine, "",
       /* recomputed, escaped: a live result's summary is plain text from the API */
-      "**What we found:** " + executiveSummary(result.indicators, result.verdict, result.score, true), "",
+      "**What we found:** " + executiveSummary(result.indicators, result.verdict, result.score, true, alert), "",
       "**What to do now:**", ""
-    ].concat(firstSteps(result.indicators, true).map((step, n) => (n + 1) + ". " + step), [
+    ], firstSteps(result.indicators, true, alert).map((step, n) => (n + 1) + ". " + step), [
       "", "**How sure:** " + brief.sure,
       "", "## 2. Indicators observed", "",
       "| Indicator | Type | Score | Verdict | Confidence | Sources agreeing |",
@@ -558,7 +597,14 @@
 
     lines.push("## 4. Recommended containment actions", "");
     let listed = false;
-    checklist(result.indicators).forEach((group) => {
+    const asked = alertActions(alert);
+    if (asked.length) {
+      listed = true;
+      lines.push("**The alert (" + mdText(alert.severity, 20).toUpperCase() + ")**");
+      asked.forEach((action) => lines.push("- [ ] " + action));
+      lines.push("");
+    }
+    checklist(result.indicators, asked).forEach((group) => {
       const i = group.indicator;
       lines.push("**" + code(i.value) + " (" + i.verdict.toUpperCase() + ")**");
       group.actions.forEach((action) => { listed = true; lines.push("- [ ] " + action); });
@@ -593,9 +639,11 @@
       analyst: options.analyst || "IntelPulse (automated)",
       mode: options.demo ? "demo (synthetic dataset)" : "live",
       severity: result.verdict,
-      priority: SEVERITY_SLA[result.verdict] || "P4",
+      priority: SEVERITY_SLA[ticketLevel(result.verdict, result.alert)] || "P4",
       score: result.score,
-      summary: result.summary,
+      summary: executiveSummary(result.indicators, result.verdict, result.score, false, result.alert),
+      alert: result.alert,
+      alert_containment: result.alert ? alertActions(result.alert) : undefined,
       indicators: result.indicators.slice().sort((a, b) => b.score - a.score).map((i) => ({
         value: i.value, defanged: defang(i.value), type: i.type, score: i.score,
         verdict: i.verdict, confidence: i.confidence, malware_families: i.malware_families,
@@ -861,7 +909,7 @@
     scoreIndicator: scoreIndicator, verdictFor: verdictFor, deriveAttackIds: deriveAttackIds,
     containmentActions: containmentActions, executiveSummary: executiveSummary,
     toMarkdown: toMarkdown, toTicketJson: toTicketJson, toStix: toStix, stixPattern: stixPattern, buildGraph: buildGraph, briefing: briefing,
-    bottomLine: bottomLine, firstSteps: firstSteps, howSure: howSure, checklist: checklist,
+    alertActions: alertActions, ticketLevel: ticketLevel, bottomLine: bottomLine, firstSteps: firstSteps, howSure: howSure, checklist: checklist,
     demoTriage: demoTriage, scoreBar: scoreBar, SEVERITY_SLA: SEVERITY_SLA, uuid: uuid,
     BANDS: BANDS, snapshotOf: snapshotOf, diffSnapshots: diffSnapshots,
     cleanLabel: cleanLabel, mdText: mdText

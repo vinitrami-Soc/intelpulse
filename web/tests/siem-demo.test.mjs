@@ -122,11 +122,12 @@ test("a pasted log is read like any other, and refused in words when it is too l
 });
 
 test("the days load, search and match fast enough for a phone", () => {
-  const began = performance.now();
+  /* the engine's own time: a busy machine is not a slow engine */
+  const spent = () => { const t = process.cpuUsage(); return (t.user + t.system) / 1000; };
+  const began = spent();
   const { demo } = loaded(NOW, 400);
-  const load = performance.now() - began;
-  const start = performance.now();
+  const load = spent() - began, start = spent();
   for (const q of ["", "user:j.okafor", "cmd:*powershell* or url:/union/", "| stats count, dc(user) by host"]) demo.request("/api/search?hours=72&q=" + encodeURIComponent(q));
   assert.ok(load < 4000, "loading took " + load);
-  assert.ok(performance.now() - start < 1500, "four searches took " + (performance.now() - start));
+  assert.ok(spent() - start < 1500, "four searches took " + (spent() - start));
 });

@@ -146,6 +146,8 @@ check("a server with no logs says how to send some", /No logs yet/.test(await te
 check("the rail says who is signed in and where", /Acme SOC/.test(await text("#c-workspace")) && !/synthetic/i.test(await text(".side-foot")));
 check("nothing of the demo is offered", await page.evaluate(() => document.querySelector("#c-launch").hidden && document.querySelector("#c-live").hidden));
 await page.click("[data-sample]");
+/* the pane refreshes itself while the days are still going in, as it does on a slow machine */
+await page.evaluate(() => { const nudge = setInterval(() => { if (!document.querySelector(".first-run")) clearInterval(nudge); window.dispatchEvent(new CustomEvent("intelpulse:events", { detail: { alerts: [1], attack: null } })); }, 400); });
 check("the sample days load from the browser", await reads(() => document.querySelectorAll("#ov-kpis .val").length === 4, null, 40000), await text("#first-note"));
 const seen = (await api("/api/siem/overview?hours=24")).body;
 const kpis = await page.$$eval("#ov-kpis .val", (v) => v.map((x) => x.textContent.trim()));

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IntelPulse · Unified Threat Intelligence &amp; Alert Correlation</title>
-<meta name="description" content="One pass across every intelligence source, one auditable verdict, one SOC ticket. IntelPulse correlates the indicators in an alert against AbuseIPDB, AlienVault OTX, GreyNoise, ThreatFox, URLhaus and the offline feeds, and shows its arithmetic.">
+<title>IntelPulse · the SIEM that shows its working</title>
+<meta name="description" content="A free, open-source SIEM. It reads your logs, finds the attack in them, and shows the line, the rule and the arithmetic behind everything it says.">
 <!-- the sky the site opens on; syncChrome() keeps it in step with theme and route -->
 <meta name="theme-color" content="#a9d3f2">
 <!-- A SOC tool renders attacker-controlled text (log lines, vendor responses).
@@ -22,13 +22,14 @@
   base-uri 'none';
   object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<meta property="og:title" content="IntelPulse · Unified Threat Intelligence &amp; Alert Correlation">
-<meta property="og:description" content="One pass across every source, one auditable verdict, one ready-to-paste SOC ticket.">
+<meta property="og:title" content="IntelPulse · the SIEM that shows its working">
+<meta property="og:description" content="It reads your logs, finds the attack in them, and shows the line, the rule and the arithmetic behind everything it says. Free and open source.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23fe5729'/><path d='M14 52h16l8-22 12 44 9-30 7 8h20' fill='none' stroke='white' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="preload" href="assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css">
 <link rel="stylesheet" href="assets/suite.css">
 <link rel="stylesheet" href="assets/console.css">
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
@@ -69,6 +70,8 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" /></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l9-11h-6.5Z" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-linecap="round"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></symbol>
 </defs></svg>
 
@@ -82,10 +85,9 @@
     </a>
     <div class="nav-links">
       <a href="#how">How it works</a>
+      <a href="#detections">Detections</a>
       <a href="#scoring">Scoring</a>
-      <a href="#evidence">Evidence</a>
-      <a href="#sources">Sources</a>
-      <a href="#/console/workbench">Workbench</a>
+      <a href="#run">Run it</a>
       <a href="#/signin" data-signin-link>Sign in</a>
     </div>
     <button class="icon-ghost" id="theme-btn" aria-label="Switch theme">
@@ -100,12 +102,12 @@
 <div class="menu-scrim" id="menu-scrim"></div>
 <nav class="menu" id="menu" aria-label="Sections">
   <a href="#how" data-scroll="#how"><svg><use href="#i-layers"/></svg> How it works</a>
-  <a href="#scoring" data-scroll="#scoring"><svg><use href="#i-target"/></svg> Scoring</a>
-  <a href="#evidence" data-scroll="#evidence"><svg><use href="#i-doc"/></svg> Evidence</a>
-  <a href="#sources" data-scroll="#sources"><svg><use href="#i-globe"/></svg> Sources</a>
+  <a href="#detections" data-scroll="#detections"><svg><use href="#i-target"/></svg> Detections</a>
+  <a href="#scoring" data-scroll="#scoring"><svg><use href="#i-shield"/></svg> Scoring</a>
+  <a href="#run" data-scroll="#run"><svg><use href="#i-server"/></svg> Run it</a>
   <hr>
-  <a href="#/console/workbench"><svg><use href="#i-pulse"/></svg> Analyst workbench</a>
-  <a href="#/console/campaigns"><svg><use href="#i-grid"/></svg> Campaign graph</a>
+  <a href="#/console/alerts"><svg><use href="#i-bell"/></svg> Alerts</a>
+  <a href="#/console/workbench"><svg><use href="#i-bot"/></svg> Workbench</a>
   <a href="#/signin" data-signin-link><svg><use href="#i-lock"/></svg> Sign in</a>
   <button class="menu-cta" id="menu-cta" data-route="console">Open console <svg><use href="#i-arrow"/></svg></button>
 </nav>
@@ -119,188 +121,111 @@
     <span class="cloud c4" data-depth="0.26"></span>
 
     <div class="wrap hero">
-      <h1 class="rise"><span>Reliable triage you</span><span>can trust in every alert</span></h1>
-      <p class="lede rise">Regain visibility over the indicators hitting your estate. One pass across
-        every intelligence source, one auditable verdict, one ticket your team can act on.</p>
-      <div class="hero-cta rise">
-        <button class="btn btn-dark" data-route="console">Open the console <svg><use href="#i-arrow"/></svg></button>
-        <button class="btn btn-light" data-scroll="#how">See how it scores</button>
+      <h1><span>The SIEM that</span><span>shows its working</span></h1>
+      <p class="lede">Send it your logs. IntelPulse finds the attack in them, puts the pieces in order, and shows you
+        the line, the rule and the arithmetic behind everything it says.</p>
+      <div class="hero-cta">
+        <button class="btn btn-dark" data-play>Open this attack in the console <svg><use href="#i-arrow"/></svg></button>
+        <button class="btn btn-light" data-scroll="#run">Run your own</button>
       </div>
 
-      <div class="preview-wrap rise">
-        <div class="preview" id="preview" aria-hidden="true">
-         <div class="preview-scaler" id="preview-scaler" inert>
-          <div class="console" data-preview="1">
-            <aside class="side">
-              <div class="side-logo"><span class="mk"><svg><use href="#i-pulse"/></svg></span><b translate="no">IntelPulse</b></div>
-              <div id="side-nav-preview"></div>
-            </aside>
-            <div class="console-main" id="console-preview"></div>
+      <!-- Drawn by site.js: a real attack through the real engine, in this tab. -->
+      <div class="stage" id="stage" role="group" aria-label="An attack, run through the engine in this page">
+        <div class="st-pick" id="st-pick" role="group" aria-label="Attack"></div>
+        <div class="stage-in">
+          <div class="st-plane st-log"><header><b>What the machines wrote</b><span id="st-lines"></span></header><ol id="st-log"></ol></div>
+          <div class="st-plane st-say"><header><b>What IntelPulse says</b><span id="st-alerts"></span></header><ol id="st-say"></ol></div>
+          <div class="st-plane st-risk">
+            <svg class="st-dial" id="st-dial" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="24"/><circle cx="29" cy="29" r="24"/></svg>
+            <b><span id="st-risk">0</span><small>risk, of 100</small></b><span id="st-watch"></span>
           </div>
-         </div>
+        </div>
+        <div class="st-foot">
+          <button type="button" class="round-btn" id="st-play" aria-label="Pause the attack"></button>
+          <p id="st-about"></p>
+          <ol class="st-chain" id="st-chain" aria-label="Steps of an attack"></ol>
         </div>
       </div>
     </div>
   </section>
 
-  <div class="wrap strip rise" id="sources">
-    <div class="inner" id="marquee" tabindex="0" role="group" aria-label="Intelligence sources, scrollable">
-      <div class="mq-track">
-<div class="mq-run">
-        <span class="src"><i><svg><use href="#i-shield"/></svg></i> AbuseIPDB</span>
-        <span class="src"><i><svg><use href="#i-globe"/></svg></i> AlienVault OTX</span>
-        <span class="src"><i><svg><use href="#i-bot"/></svg></i> GreyNoise</span>
-        <span class="src"><i><svg><use href="#i-target"/></svg></i> ThreatFox</span>
-        <span class="src"><i><svg><use href="#i-layers"/></svg></i> URLhaus</span>
-        <span class="src"><i><svg><use href="#i-lock"/></svg></i> MaxMind GeoLite2</span>
-        <span class="src"><i><svg><use href="#i-flag"/></svg></i> Feodo Tracker</span>
-        <span class="src"><i><svg><use href="#i-key"/></svg></i> CISA KEV</span>
-        <span class="src"><i><svg><use href="#i-doc"/></svg></i> NVD slice</span>
-        <span class="src"><i><svg><use href="#i-grid"/></svg></i> FireHOL</span>
-      </div>
-      <div class="mq-run" aria-hidden="true">
-        <span class="src"><i><svg><use href="#i-shield"/></svg></i> AbuseIPDB</span>
-        <span class="src"><i><svg><use href="#i-globe"/></svg></i> AlienVault OTX</span>
-        <span class="src"><i><svg><use href="#i-bot"/></svg></i> GreyNoise</span>
-        <span class="src"><i><svg><use href="#i-target"/></svg></i> ThreatFox</span>
-        <span class="src"><i><svg><use href="#i-layers"/></svg></i> URLhaus</span>
-        <span class="src"><i><svg><use href="#i-lock"/></svg></i> MaxMind GeoLite2</span>
-        <span class="src"><i><svg><use href="#i-flag"/></svg></i> Feodo Tracker</span>
-        <span class="src"><i><svg><use href="#i-key"/></svg></i> CISA KEV</span>
-        <span class="src"><i><svg><use href="#i-doc"/></svg></i> NVD slice</span>
-        <span class="src"><i><svg><use href="#i-grid"/></svg></i> FireHOL</span>
-      </div>
-      <div class="mq-run" aria-hidden="true">
-        <span class="src"><i><svg><use href="#i-shield"/></svg></i> AbuseIPDB</span>
-        <span class="src"><i><svg><use href="#i-globe"/></svg></i> AlienVault OTX</span>
-        <span class="src"><i><svg><use href="#i-bot"/></svg></i> GreyNoise</span>
-        <span class="src"><i><svg><use href="#i-target"/></svg></i> ThreatFox</span>
-        <span class="src"><i><svg><use href="#i-layers"/></svg></i> URLhaus</span>
-        <span class="src"><i><svg><use href="#i-lock"/></svg></i> MaxMind GeoLite2</span>
-        <span class="src"><i><svg><use href="#i-flag"/></svg></i> Feodo Tracker</span>
-        <span class="src"><i><svg><use href="#i-key"/></svg></i> CISA KEV</span>
-        <span class="src"><i><svg><use href="#i-doc"/></svg></i> NVD slice</span>
-        <span class="src"><i><svg><use href="#i-grid"/></svg></i> FireHOL</span>
-      </div>
-      </div>
-    </div>
+  <div class="wrap strip rise" id="reads">
+    <p class="strip-say">Reads <b><span data-count-of="formats">21</span> kinds of log</b> as they are, and any JSON or syslog besides</p>
+    <div class="inner" id="marquee" tabindex="0" role="group" aria-label="Kinds of log, scrollable"><div class="mq-track"></div></div>
   </div>
 
   <section class="wrap sec" id="how">
     <div class="sec-head">
-      <div class="rise">
-        <h2>Advanced correlation.<br>Unrivalled trust in every verdict.</h2>
-        <button class="btn btn-dark btn-sm" style="margin-top:18px" data-route="console">Get started <svg><use href="#i-arrow"/></svg></button>
-      </div>
-      <p class="rise">Each source is wrong in a different direction. IntelPulse weighs them against each
-        other, floors the verdict on the most authoritative hit, and shows the arithmetic, so a score is
-        an argument you can check, not a number you have to believe.</p>
+      <h2>From a line in a log to a closed case</h2>
+      <p>Everything here runs in this tab, on the attacks above. Change a line, type a search, take an alert away:
+        the answer is the engine's, not a picture of it.</p>
     </div>
-
-    <div class="feature-grid" id="features">
-      <button class="feature rise" aria-pressed="false" data-feature="ingest">
-        <span class="ic"><svg><use href="#i-layers"/></svg></span>
-        <h3>Ingest anything</h3>
-        <p>Paste a raw syslog line, a JSON alert or 100 indicators. Private and reserved space is dropped before any lookup.</p>
-      </button>
-      <button class="feature rise" aria-pressed="true" data-feature="correlate">
-        <span class="ic"><svg><use href="#i-target"/></svg></span>
-        <h3>Correlate live</h3>
-        <p>Every applicable source queried concurrently. A dead vendor degrades the result instead of failing it.</p>
-      </button>
-      <button class="feature rise" aria-pressed="false" data-feature="score">
-        <span class="ic"><svg><use href="#i-shield"/></svg></span>
-        <h3>Score honestly</h3>
-        <p>A weighted composite with an authority floor, plus confidence reported separately from the score.</p>
-      </button>
-      <button class="feature rise" aria-pressed="false" data-feature="report">
-        <span class="ic"><svg><use href="#i-doc"/></svg></span>
-        <h3>Write the ticket</h3>
-        <p>Executive summary, evidence, ATT&amp;CK mapping and containment steps, ready to paste into Jira.</p>
-      </button>
+    <div class="wk">
+      <div class="wk-steps" id="wk-steps" role="tablist" aria-label="Steps" aria-orientation="vertical">
+        <button type="button" role="tab" id="wk-t1" aria-controls="wk-panel" data-step="collect"><b>Read any log</b><span>By syslog, over HTTP, or the way Splunk's senders already do. A line becomes fields, with one set of names.</span></button>
+        <button type="button" role="tab" id="wk-t2" aria-controls="wk-panel" data-step="search"><b>Ask it a question</b><span>One query language for searches, for detections and for the exceptions to them.</span></button>
+        <button type="button" role="tab" id="wk-t3" aria-controls="wk-panel" data-step="risk"><b>See what is at risk</b><span>Alerts about one host, person or address add up to a score, with the sum beside it.</span></button>
+        <button type="button" role="tab" id="wk-t4" aria-controls="wk-panel" data-step="decide"><b>Close it with a reason</b><span>Notes, a timeline and a report. Raise it in Jira or ServiceNow, or pass it on as STIX.</span></button>
+      </div>
+      <div class="wk-panel" id="wk-panel" role="tabpanel"></div>
     </div>
   </section>
 
-  <section class="wrap sec" id="evidence" style="padding-top:0">
-    <div class="sec-title-c rise"><h2>Fortifying the triage queue</h2></div>
-    <div class="bento">
-      <div class="card hoverable rise" style="padding:20px">
-        <h3>Assets over time</h3>
-        <p class="sub">Indicators that reached an actionable verdict, by month. April is the Emotet-style resurgence.</p>
-        <div class="chart-box" style="padding:14px 0 0" id="bento-bars"></div>
+  <section class="wrap sec" id="detections">
+    <div class="cv">
+      <div class="cv-say">
+        <h2>What it looks for</h2>
+        <p><span id="cv-rules">66</span> detections for <span id="cv-techniques">73</span> ATT&amp;CK techniques, over
+          <span id="cv-formats">21</span> kinds of log. Each is proven by raw logs it must catch and raw logs it must
+          leave alone.</p>
+        <p>They are written in Sigma, and so are yours. Of SigmaHQ's 3,807 community rules, 3,460 load as they are.</p>
+        <p>A square is a technique; the darker, the more detections. Press one to read them.</p>
       </div>
-      <div class="card hoverable rise" style="padding:20px">
-        <h3>Source agreement</h3>
-        <p class="sub">What the vendors actually said about the same indicator, in the order the engine weighed them.</p>
-        <div class="tick-list" id="agreement">
-          <span class="on"><i><svg><use href="#i-check-circle"/></svg></i> ThreatFox: confirmed botnet C2</span>
-          <span class="on"><i><svg><use href="#i-check-circle"/></svg></i> AbuseIPDB: 96% across 412 reports</span>
-          <span class="on"><i><svg><use href="#i-check-circle"/></svg></i> Local feeds: Feodo tracker hit</span>
-          <span><i><svg><use href="#i-check-circle"/></svg></i> URLhaus: no record</span>
-        </div>
-        <div id="bento-line" style="margin-top:16px"></div>
-      </div>
-    </div>
-
-    <div class="card rise" style="margin-top:14px;padding:20px">
-      <div class="panel-head" style="margin-bottom:10px">
-        <h4>Finding overview</h4>
-        <div class="seg" role="group" aria-label="Filter findings">
-          <button data-filter="all" aria-pressed="true">All</button>
-          <button data-filter="open" aria-pressed="false">Open</button>
-          <button data-filter="close" aria-pressed="false">Closed</button>
-        </div>
-      </div>
-      <div class="label-xs">Severity</div>
-      <div class="sev" id="sev-landing"></div>
-      <div class="label-xs" style="margin-top:14px">State</div>
-      <div class="state-row" id="state-landing"></div>
+      <ul class="cv-rows" id="cv"></ul>
     </div>
   </section>
 
   <section class="wrap sec" id="scoring">
-    <div class="show-row">
-      <div class="rise">
-        <div class="eyebrow">Run it yourself</div>
-        <h3>IntelPulse plays well with what you already run</h3>
-        <p>Point it at your own API keys and it speaks to the vendors you already pay for. No keys at all and
-          it still works: the offline feeds, GeoLite2 and the local CVE slice carry the triage.</p>
-        <div class="btns">
-          <button class="btn btn-dark btn-sm" data-route="console">Open the console <svg><use href="#i-arrow"/></svg></button>
-          <button class="btn btn-light btn-sm" data-scroll="#evidence">See the evidence</button>
-        </div>
+    <div class="vd" id="vd">
+      <div class="vd-say">
+        <h2>A verdict you can take apart</h2>
+        <p>When an address turns up in an alert, seven sources are asked about it. The score is their weighted mean, with
+          a floor under it: one confirmed hit from a source you trust cannot be averaged away by four that saw nothing.</p>
+        <p>Switch a source off and watch the number move. There is no model in it, so the same answers always give the
+          same score.</p>
+        <p><code>203.0.113.10</code> is a documentation address, and these answers are made up.</p>
       </div>
-      <div class="sky-card rise">
-        <div class="inner">
-          <div class="panel-head" style="margin-bottom:6px"><h4>Attack surface</h4>
-            <button class="kpi-more" aria-label="Panel options"><svg style="width:15px;height:15px;stroke:currentColor;fill:none"><use href="#i-dots"/></svg></button>
-          </div>
-          <div class="gauge-wrap" id="gauge-landing"></div>
-          <div class="legend-row"><i style="background:var(--flame)"></i> IP addresses <span class="n">56</span></div>
-          <div class="legend-row"><i style="background:#ffc4b1"></i> Services <span class="n">24</span></div>
-        </div>
+      <div class="vd-card">
+        <ul class="vd-list" id="vd-list"></ul>
+        <div class="vd-out" id="vd-out" role="status"></div>
       </div>
     </div>
+  </section>
 
-    <div class="show-row">
-      <div class="sky-card rise" style="order:-1">
-        <div class="inner">
-          <div class="panel-head" style="margin-bottom:6px"><h4>Assets over time</h4>
-            <button class="kpi-more" aria-label="Panel options"><svg style="width:15px;height:15px;stroke:currentColor;fill:none"><use href="#i-dots"/></svg></button>
-          </div>
-          <div id="bars-showcase"></div>
-        </div>
+  <section class="wrap sec" id="run">
+    <div class="rn">
+      <div class="rn-say">
+        <h2>Run it on your own machine</h2>
+        <p>One image, with Postgres and Redis beside it. Your logs stay there. What goes out is the indicators you look
+          up, to the feeds you switched on.</p>
+        <dl class="rn-facts">
+          <div><dt>Your team</dt><dd>Accounts, workspaces, roles, and API tokens that can do one thing.</dd></div>
+          <div><dt>Your secrets</dt><dd>Case evidence, notes and keys are encrypted at rest. Log events are not, because they are searched.</dd></div>
+          <div><dt>Your nights</dt><dd>Slack, Teams, Discord, a webhook or email, when something serious opens.</dd></div>
+          <div><dt>Your money</dt><dd>Free, under the MIT licence.</dd></div>
+        </dl>
       </div>
-      <div class="rise">
-        <div class="eyebrow">Open by design</div>
-        <h3>The scoring model is documented, not asserted</h3>
-        <p>Weights, authority values and thresholds are configuration, and the API returns them. Any verdict
-          can be reproduced from the evidence that produced it, and that is the only kind of score worth
-          putting in a change ticket.</p>
-        <div class="btns">
-          <button class="btn btn-dark btn-sm" data-scroll="#how">Read the model <svg><use href="#i-arrow"/></svg></button>
-          <button class="btn btn-light btn-sm" data-route="console">Try a triage</button>
+      <div class="rn-code">
+        <div class="rn-bar">
+          <div class="rn-tabs" id="rn-tabs" role="tablist" aria-label="Commands">
+            <button type="button" role="tab" id="rn-t1" aria-controls="rn-code" data-run="start">Start it</button>
+            <button type="button" role="tab" id="rn-t2" aria-controls="rn-code" data-run="curl">Send a file</button>
+            <button type="button" role="tab" id="rn-t3" aria-controls="rn-code" data-run="vector">Vector</button>
+            <button type="button" role="tab" id="rn-t4" aria-controls="rn-code" data-run="syslog">Syslog</button>
+          </div>
+          <button type="button" class="icon-btn" id="rn-copy" aria-label="Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
         </div>
+        <pre id="rn-code" role="tabpanel" tabindex="0"></pre>
       </div>
     </div>
   </section>
@@ -309,12 +234,12 @@
     <section class="cta-band rise">
       <span class="cloud c1" style="top:-30px;left:10%;width:300px;height:110px" data-depth="0.1"></span>
       <span class="cloud c2" style="top:30px;right:6%;width:260px;height:100px" data-depth="0.16"></span>
-      <h2>Run a triage on your own alert</h2>
-      <p>The console below is live and running on a bundled synthetic dataset. No keys, no backend, nothing
-        to install.</p>
+      <h2>Launch an attack and watch it being caught</h2>
+      <p>The console runs on three days of a made-up company's logs. Nothing to install, and nothing you type leaves
+        this tab.</p>
       <div class="hero-cta">
-        <button class="btn btn-dark" data-route="console">Open the console <svg><use href="#i-arrow"/></svg></button>
-        <button class="btn btn-light" data-scroll="#how">How scoring works</button>
+        <button class="btn btn-dark" data-play>Launch it <svg><use href="#i-arrow"/></svg></button>
+        <a class="btn btn-light" href="https://github.com/vinitrami-Soc/intelpulse" target="_blank" rel="noopener noreferrer">Read the source<span class="sr-only"> (opens GitHub in a new tab)</span></a>
       </div>
     </section>
 
@@ -328,14 +253,13 @@
       <div class="about">
         <div class="brand" style="padding:0"><span class="mk" style="background:var(--ink)"><svg style="stroke:var(--paper)"><use href="#i-pulse"/></svg></span>
           <b style="color:var(--ink)" translate="no">IntelPulse</b></div>
-        <p>Correlates one alert across every intelligence source in a single pass, and writes the
-          ticket at the end of it.</p>
+        <p>A SIEM that finds the attack in your logs and shows its working.</p>
       </div>
       <nav aria-label="Open IntelPulse">
         <h3>Open</h3>
-        <a href="#/console/workbench">Analyst workbench</a>
         <a href="#/console" data-route="console">Console</a>
-        <a href="#/console/campaigns">Campaign graph</a>
+        <a href="#/console/alerts">Alerts</a>
+        <a href="#/console/workbench">Workbench</a>
       </nav>
       <nav aria-label="Using IntelPulse">
         <h3>Using it</h3>
@@ -461,7 +385,6 @@
 <script src="assets/console-panes.js" defer></script>
 <!-- the findings model before suite.js: it derives the severity bar and the
      state row from it, and its arithmetic is unit-tested in Node -->
-<script src="assets/console-model.js" defer></script>
 <!-- the server's views: after the panes and the model, which they draw with -->
 <script src="assets/console-server.js" defer></script>
 <script src="assets/console-admin.js" defer></script>
@@ -469,6 +392,8 @@
 <script src="assets/siem-panes.js" defer></script>
 <script src="assets/case-panes.js" defer></script>
 <script src="assets/console-shell.js" defer></script>
+<script src="assets/site.js" defer></script>
+<script src="assets/assistant.js" defer></script>
 <script src="assets/suite.js" defer></script>
 </body>
 </html>

@@ -53,9 +53,9 @@ def seconds_per_char(lines: int, repeats: int = 3) -> float:
     best = None
     for _ in range(repeats):
         gc.collect()
-        started = time.perf_counter()
+        started = time.process_time()
         extract(text)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         best = elapsed if best is None else min(best, elapsed)
     return best / len(text)
 
