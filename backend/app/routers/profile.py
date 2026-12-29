@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..models import EmailToken, User, Workspace, utcnow
 from ..platform import audit, auth, email_flows, mail
 from ..platform.auth import Actor
@@ -59,13 +59,13 @@ async def _confirm_password(db: AsyncSession, user: User, sent: str | None) -> N
 
 
 @router.get("/profile")
-async def read_profile(actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> dict:
+async def read_profile(actor: Actor = Depends(require_member), db: AsyncSession = DB) -> dict:
     return await _profile(db, await db.get(User, actor.user_id))
 
 
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, actor: Actor = Depends(require_member),
-                         db: AsyncSession = Depends(get_session)) -> dict:
+                         db: AsyncSession = DB) -> dict:
     user = await db.get(User, actor.user_id)
     given = body.model_dump(include=body.model_fields_set)
     changed: list[str] = []
@@ -108,7 +108,7 @@ async def update_profile(body: ProfileUpdate, actor: Actor = Depends(require_mem
 
 
 @router.post("/profile/email/confirm", status_code=202)
-async def send_confirmation_again(actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> dict:
+async def send_confirmation_again(actor: Actor = Depends(require_member), db: AsyncSession = DB) -> dict:
     """Mail the confirmation link again for the account's address."""
     user = await db.get(User, actor.user_id)
     if not mail.enabled():

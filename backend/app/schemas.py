@@ -196,7 +196,7 @@ class CaseUpdate(BaseModel):
     model_config = {"extra": "forbid"}
 
     status: Literal["new", "in_progress", "closed"] | None = None
-    assignee_id: int | None = Field(None, ge=1, le=2**63 - 1)
+    assignee_id: int | None = Field(None, ge=1, le=2**31 - 1)
     closed_reason: Literal["true_positive", "false_positive", "benign", "duplicate"] | None = None
 
 

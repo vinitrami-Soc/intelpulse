@@ -3,17 +3,17 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..models import Invite, User, Workspace
 from ..platform import audit, invites
 from ..platform.auth import Actor
-from ..platform.deps import login_throttle, require_session_admin
+from ..platform.deps import RowId, login_throttle, require_session_admin
 from ..platform.errors import ApiError
 from ..security import client_ip
 
@@ -55,7 +55,7 @@ def _out(invite: Invite, made_by: str | None, used_by: str | None) -> dict[str, 
 
 @router.post("/invites", status_code=201)
 async def create_invite(body: InviteIn, actor: Actor = Depends(require_session_admin),
-                        db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                        db: AsyncSession = DB) -> dict[str, Any]:
     """A one-use link for a role, good for seven days. The token is shown once: send the link."""
     workspace = await db.get(Workspace, actor.workspace_id)
     token, invite = await invites.create(db, workspace=workspace, role=body.role, created_by=actor.user_id,
@@ -65,7 +65,7 @@ async def create_invite(body: InviteIn, actor: Actor = Depends(require_session_a
 
 @router.get("/invites")
 async def list_invites(actor: Actor = Depends(require_session_admin),
-                       db: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+                       db: AsyncSession = DB) -> list[dict[str, Any]]:
     """The workspace's invitations, newest first: open, used or expired. Never their tokens."""
     made, used = User.__table__.alias("made"), User.__table__.alias("used")
     rows = (await db.execute(
@@ -77,8 +77,8 @@ async def list_invites(actor: Actor = Depends(require_session_admin),
 
 
 @router.delete("/invites/{invite_id}", status_code=204)
-async def revoke_invite(invite_id: int = Path(..., ge=1, le=2**63 - 1), actor: Actor = Depends(require_session_admin),
-                        db: AsyncSession = Depends(get_session)) -> None:
+async def revoke_invite(invite_id: RowId, actor: Actor = Depends(require_session_admin),
+                        db: AsyncSession = DB) -> None:
     invite = await db.get(Invite, invite_id)
     if invite is None or invite.workspace_id != actor.workspace_id:
         raise ApiError(404, "not_found", "invitation not found")
@@ -99,7 +99,7 @@ def _throttled(request: Request) -> tuple[str, ...]:
 
 
 @public.post("/join/check")
-async def check_invite(body: JoinCheck, request: Request, db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def check_invite(body: JoinCheck, request: Request, db: AsyncSession = DB) -> dict[str, Any]:
     """What an invitation opens: the workspace's name and the role. The token travels in the body,
     never in a URL a log would keep."""
     keys = _throttled(request)
@@ -114,7 +114,7 @@ async def check_invite(body: JoinCheck, request: Request, db: AsyncSession = Dep
 
 
 @public.post("/join", status_code=201)
-async def join(body: JoinIn, request: Request, response: Response, db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def join(body: JoinIn, request: Request, response: Response, db: AsyncSession = DB) -> dict[str, Any]:
     """Make one's own account with an invitation, and sign in. The link then stops working."""
     from .account import _open  # the same sign-in as setup and sign-up
 

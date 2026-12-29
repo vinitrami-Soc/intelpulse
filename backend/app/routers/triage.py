@@ -8,7 +8,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..ioc import Indicator, classify, extract, summarise
 from ..platform.auth import Actor
 from ..platform.budget import spend_triage
@@ -76,7 +76,7 @@ async def extract_endpoint(payload: ExtractRequest, _actor: Actor = Depends(requ
 async def triage_endpoint(
     payload: TriageRequest,
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
     _budget: None = Depends(spend_triage),
 ) -> TriageResponse:
     indicators = _indicators_from_request(payload)
@@ -117,7 +117,7 @@ async def triage_upload(
     title: str = Form("Uploaded log triage", max_length=200),
     analyst: str | None = Form(None, max_length=120),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
     _budget: None = Depends(spend_triage),
 ) -> TriageResponse:
     """Accepts .txt/.log/.csv/.json (including evtx-converted JSON) up to 5 MB."""
@@ -152,7 +152,7 @@ async def triage_report(
     payload: TriageRequest,
     fmt: str = Query("markdown", pattern="^(markdown|json)$"),
     actor: Actor = Depends(require_actor),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DB,
     _budget: None = Depends(spend_triage),
 ):
     """Triage and return a ready-to-paste SOC ticket in one call."""

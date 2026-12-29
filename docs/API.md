@@ -339,7 +339,7 @@ profile) listens on UDP and TCP 5514 and passes the lines on.
 | `before` | the next page: the two numbers of `next`, joined with a dot |
 
 The answer has `events` (newest first, each with `fields`, the raw `message` and the `rules` it matched),
-`total` (`capped` when there are more than 100,000), `histogram` (`[start, events, of which matched a
+`total`, `histogram` (`[start, events, of which matched a
 rule]`, each `step` ms wide), `facets` (the most common values) and `next`. A query that ends in figures
 answers with `stats` (`columns`, `rows`) instead of events. A query that cannot be read is `422` with
 `error: "query"`, a sentence, and `at`, the position it is about.

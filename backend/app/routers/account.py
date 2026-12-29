@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..models import SERVER, LoginSession, User, Workspace
 from ..platform import accounts, audit, auth, email_flows, mail, server_settings
 from ..platform.box import server_box
@@ -84,7 +84,7 @@ async def _open(db: AsyncSession, response: Response, user: User) -> dict[str, A
 
 
 @router.get("/session")
-async def read_session(request: Request, db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def read_session(request: Request, db: AsyncSession = DB) -> dict[str, Any]:
     """Who is signed in on this browser, the CSRF token for their writes, and whether the server needs setup."""
     cookie = request.cookies.get(SESSION_COOKIE)
     actor = await auth.find_session(db, cookie) if cookie else None
@@ -95,7 +95,7 @@ async def read_session(request: Request, db: AsyncSession = Depends(get_session)
 
 @router.post("/session")
 async def sign_in(
-    body: SignIn, request: Request, response: Response, db: AsyncSession = Depends(get_session)
+    body: SignIn, request: Request, response: Response, db: AsyncSession = DB
 ) -> dict[str, Any]:
     username = body.username.strip().lower()
     keys = ("user:" + username, "ip:" + client_ip(request))
@@ -118,7 +118,7 @@ async def sign_in(
 @router.delete("/session", status_code=204)
 async def sign_out(
     request: Request, response: Response, actor: auth.Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> None:
     cookie = request.cookies.get(SESSION_COOKIE)
     if actor.via == "session" and cookie:
@@ -130,7 +130,7 @@ async def sign_out(
 
 @router.post("/setup", status_code=201)
 async def set_up(
-    body: SetUp, request: Request, response: Response, db: AsyncSession = Depends(get_session)
+    body: SetUp, request: Request, response: Response, db: AsyncSession = DB
 ) -> dict[str, Any]:
     """The owner's account, with the code `python -m app.cli setup-code` printed. Works once."""
     keys = ("setup:" + client_ip(request),)
@@ -154,7 +154,7 @@ async def set_up(
 
 @router.post("/signup", status_code=201)
 async def sign_up(
-    body: SignUp, request: Request, response: Response, db: AsyncSession = Depends(get_session)
+    body: SignUp, request: Request, response: Response, db: AsyncSession = DB
 ) -> dict[str, Any]:
     """A new workspace and its admin, signed in: only while the owner allows sign-up."""
     key = "signup:" + client_ip(request)
@@ -190,7 +190,7 @@ FORGOT_ANSWER = ("if an account has that username or address, and the address is
 
 
 @router.post("/password/forgot", status_code=202)
-async def forgot_password(body: Forgot, request: Request, db: AsyncSession = Depends(get_session)) -> dict[str, str]:
+async def forgot_password(body: Forgot, request: Request, db: AsyncSession = DB) -> dict[str, str]:
     """The same answer whether or not an account matches."""
     if not mail.enabled():
         raise ApiError(409, "email_off", "this server does not send email: ask an admin to set a new password")
@@ -205,7 +205,7 @@ async def forgot_password(body: Forgot, request: Request, db: AsyncSession = Dep
 
 
 @router.post("/password/reset")
-async def reset_password(body: Reset, request: Request, db: AsyncSession = Depends(get_session)) -> dict[str, str]:
+async def reset_password(body: Reset, request: Request, db: AsyncSession = DB) -> dict[str, str]:
     """A new password with the emailed link: once, within the hour. Every session of the account ends."""
     keys = ("reset:" + client_ip(request),)
     wait = login_throttle.wait(*keys)
@@ -221,7 +221,7 @@ async def reset_password(body: Reset, request: Request, db: AsyncSession = Depen
 
 
 @router.post("/email/confirm")
-async def confirm_email(body: Confirm, request: Request, db: AsyncSession = Depends(get_session)) -> dict[str, str]:
+async def confirm_email(body: Confirm, request: Request, db: AsyncSession = DB) -> dict[str, str]:
     """Confirm an address with the emailed link (the page's button sends this, never the link itself)."""
     keys = ("confirm:" + client_ip(request),)
     wait = login_throttle.wait(*keys)

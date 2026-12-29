@@ -13,12 +13,19 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..models import LogEvent, SavedSearch
 from ..platform import audit, auth, scope, server_settings
 from ..platform.auth import Actor
 from ..platform.budget import spend_triage
-from ..platform.deps import require_actor, require_member, require_session_admin, token_allows
+from ..platform.deps import (
+    BigRowId,
+    RowId,
+    require_actor,
+    require_member,
+    require_session_admin,
+    token_allows,
+)
 from ..platform.errors import ApiError
 from ..schemas import AlertIn
 from ..services import alerts as queue
@@ -79,7 +86,7 @@ async def _room(db: AsyncSession, workspace_id: int, wanted: int) -> None:
 
 @router.post("/events", status_code=202)
 async def receive_events(request: Request, host: str = Query("", max_length=200), sample: bool = False,
-                         actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                         actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """Send logs: text with a line for each event, NDJSON, or a JSON array. gzip is welcome.
 
     Each record's own format is recognised, whatever it is mixed with; what is not recognised is kept
@@ -137,14 +144,14 @@ async def hec_health() -> JSONResponse:
 @collector.post("/services/collector")
 @collector.post("/services/collector/event")
 @collector.post("/services/collector/event/1.0", include_in_schema=False)
-async def hec_events(request: Request, db: AsyncSession = Depends(get_session)) -> JSONResponse:
+async def hec_events(request: Request, db: AsyncSession = DB) -> JSONResponse:
     """Splunk's event endpoint: `Authorization: Splunk <an ingest token>`."""
     return await _collect(request, db, raw=False)
 
 
 @collector.post("/services/collector/raw")
 @collector.post("/services/collector/raw/1.0", include_in_schema=False)
-async def hec_raw(request: Request, db: AsyncSession = Depends(get_session)) -> JSONResponse:
+async def hec_raw(request: Request, db: AsyncSession = DB) -> JSONResponse:
     """Splunk's raw endpoint: a line for each event."""
     return await _collect(request, db, raw=True)
 
@@ -177,7 +184,7 @@ Millis = Annotated[int | None, Query(ge=0, le=7_258_118_400_000)]
 async def search_events(q: Text = "", start: Annotated[int | None, Query(alias="from", ge=0)] = None,
                         end: Annotated[int | None, Query(alias="to", ge=0)] = None, hours: int = Query(24, ge=1, le=8_784),
                         limit: int = Query(50, ge=1, le=500), before: str = Query("", max_length=60, pattern=r"^(\d+\.\d+)?$"),
-                        actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                        actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """Search events by time (epoch milliseconds, or the last `hours`), newest first: the events, how
     many there are, when they happened, and their most common values. `… | stats count by field`
     answers with figures instead. `before` is `next` from the page before, joined with a dot."""
@@ -187,7 +194,7 @@ async def search_events(q: Text = "", start: Annotated[int | None, Query(alias="
 
 
 @router.get("/events/{event_id}")
-async def read_event(event_id: int, actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def read_event(event_id: BigRowId, actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     event = await db.get(LogEvent, event_id)
     if event is None or event.workspace_id != actor.workspace_id:
         raise ApiError(404, "not_found", "no such event")
@@ -196,7 +203,7 @@ async def read_event(event_id: int, actor: Actor = Depends(require_actor), db: A
 
 @router.delete("/events")
 async def delete_events(what: Literal["sample", "all"] = "sample", actor: Actor = Depends(require_session_admin),
-                        db: AsyncSession = Depends(get_session)) -> dict[str, int]:
+                        db: AsyncSession = DB) -> dict[str, int]:
     """Delete the sample data with its alerts, or every event this workspace has."""
     deleted = await logs.forget(db, actor.workspace_id, sample=what == "sample")
     await audit.record(db, action="events.deleted", actor=actor.label, workspace_id=actor.workspace_id,
@@ -216,12 +223,12 @@ class SavedIn(BaseModel):
 
 
 @router.get("/searches")
-async def list_searches(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+async def list_searches(actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> list[dict[str, Any]]:
     return await finder.saved(db, actor.workspace_id)
 
 
 @router.post("/searches", status_code=201)
-async def save_search(body: SavedIn, actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def save_search(body: SavedIn, actor: Actor = Depends(require_member), db: AsyncSession = DB) -> dict[str, Any]:
     finder.matching(db, actor.workspace_id, body.query, 0, 1)     # refuses a query that cannot run
     if (await db.execute(select(func.count(SavedSearch.id)).where(SavedSearch.workspace_id == actor.workspace_id))).scalar_one() >= 200:
         raise ApiError(422, "limit", "a workspace keeps at most 200 saved searches")
@@ -233,7 +240,7 @@ async def save_search(body: SavedIn, actor: Actor = Depends(require_member), db:
 
 
 @router.delete("/searches/{search_id}", status_code=204)
-async def delete_search(search_id: int, actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> None:
+async def delete_search(search_id: RowId, actor: Actor = Depends(require_member), db: AsyncSession = DB) -> None:
     row = await db.get(SavedSearch, search_id)
     if row is None or row.workspace_id != actor.workspace_id:
         raise ApiError(404, "not_found", "no such saved search")
@@ -248,9 +255,9 @@ Kind = Literal["host", "user", "ip"]
 @router.get("/alerts")
 async def list_alerts(status: Literal["active", "open", "acknowledged", "closed"] | None = None, level: Level | None = None,
                       rule: str | None = Query(None, max_length=80), q: str = Query("", max_length=200), kind: Kind | None = None,
-                      name: str = Query("", max_length=255), assignee: int | None = Query(None, ge=0), hours: int | None = Query(None, ge=1, le=8_784),
+                      name: str = Query("", max_length=255), assignee: int | None = Query(None, ge=0, le=2**31 - 1), hours: int | None = Query(None, ge=1, le=8_784),
                       sort: Literal["level", "last"] = "level", limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000),
-                      actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                      actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """What the detections found, most serious first. `status=active` is open and acknowledged;
     `assignee=0` is nobody's."""
     since = detections.now_ms() - hours * queue.HOUR if hours else None
@@ -278,17 +285,17 @@ class AlertUpdate(BaseModel):
 
 
 class AlertsUpdate(AlertUpdate):
-    ids: list[int] = Field(..., min_length=1, max_length=200)
+    ids: list[Annotated[int, Field(ge=1, le=2**63 - 1)]] = Field(..., min_length=1, max_length=200)
 
 
 @router.patch("/alerts")
-async def update_alerts(body: AlertsUpdate, actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> dict[str, int]:
+async def update_alerts(body: AlertsUpdate, actor: Actor = Depends(require_member), db: AsyncSession = DB) -> dict[str, int]:
     """The same change to many alerts at once."""
     return {"changed": await queue.update(db, actor, body.ids, body.changes())}
 
 
 @router.get("/alerts/{alert_id}")
-async def read_alert(alert_id: int, actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def read_alert(alert_id: BigRowId, actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """One alert: its events, the rule behind it, and the other alerts that name the same things."""
     found = await queue.detail(db, actor.workspace_id, alert_id)
     rules = {r["id"]: r for r in await detections.listed(db, actor.workspace_id)}
@@ -296,8 +303,8 @@ async def read_alert(alert_id: int, actor: Actor = Depends(require_actor), db: A
 
 
 @router.patch("/alerts/{alert_id}")
-async def update_alert(alert_id: int, body: AlertUpdate, actor: Actor = Depends(require_member),
-                       db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def update_alert(alert_id: BigRowId, body: AlertUpdate, actor: Actor = Depends(require_member),
+                       db: AsyncSession = DB) -> dict[str, Any]:
     await queue.update(db, actor, [alert_id], body.changes())
     await db.flush()
     return await queue.detail(db, actor.workspace_id, alert_id)
@@ -308,8 +315,8 @@ class CaseFor(BaseModel):
 
 
 @router.post("/alerts/{alert_id}/case", status_code=201, dependencies=[Depends(spend_triage)])
-async def open_alert_case(alert_id: int, body: CaseFor | None = None, actor: Actor = Depends(require_member),
-                          db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def open_alert_case(alert_id: BigRowId, body: CaseFor | None = None, actor: Actor = Depends(require_member),
+                          db: AsyncSession = DB) -> dict[str, Any]:
     """Open a case from an alert: its indicators are looked up and scored, and the ticket is written.
     With `case_id`, the alert joins that case."""
     alert = await queue.get(db, actor.workspace_id, alert_id)
@@ -368,28 +375,28 @@ class RuleUpdate(BaseModel):
 
 
 @router.get("/rules")
-async def list_rules(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+async def list_rules(actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> list[dict[str, Any]]:
     """Every detection, built in and your own, as this workspace has tuned it."""
     return await detections.listed(db, actor.workspace_id)
 
 
 @router.post("/rules", status_code=201)
 async def create_rule(body: SigmaRule | QueryRule, actor: Actor = Depends(require_session_admin),
-                      db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                      db: AsyncSession = DB) -> dict[str, Any]:
     """A rule of your own: Sigma YAML, or a search with a title. It runs on events from now on."""
     return await detections.create(db, actor, body.model_dump())
 
 
 @router.post("/rules/try")
 async def try_rule(body: SigmaRule | QueryRule, hours: int = Query(24, ge=1, le=720), actor: Actor = Depends(require_member),
-                   db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                   db: AsyncSession = DB) -> dict[str, Any]:
     """What a rule would have found in the last `hours`. Nothing is saved."""
     return await detections.attempt(db, actor.workspace_id, body.model_dump(), hours)
 
 
 @router.patch("/rules/{rule_id}")
 async def update_rule(rule_id: str, body: RuleUpdate, actor: Actor = Depends(require_session_admin),
-                      db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                      db: AsyncSession = DB) -> dict[str, Any]:
     changes = body.model_dump(include=body.model_fields_set)
     changes = {k: v for k, v in changes.items() if v is not None or k == "level"}
     if not changes:
@@ -398,27 +405,27 @@ async def update_rule(rule_id: str, body: RuleUpdate, actor: Actor = Depends(req
 
 
 @router.delete("/rules/{rule_id}", status_code=204)
-async def delete_rule(rule_id: str, actor: Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)) -> None:
+async def delete_rule(rule_id: str, actor: Actor = Depends(require_session_admin), db: AsyncSession = DB) -> None:
     await detections.remove(db, actor, rule_id)
 
 
 # -- entities, sources, the overview -----------------------------------------------------------------------
 @router.get("/entities")
 async def list_entities(kind: Kind | None = None, q: str = Query("", max_length=200), limit: int = Query(100, ge=1, le=500),
-                        actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+                        actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> list[dict[str, Any]]:
     """The hosts, people and addresses alerts have named in seven days, riskiest first."""
     return await queue.entities(db, actor.workspace_id, kind=kind, q=q, limit=limit)
 
 
 @router.get("/entity")
 async def read_entity(kind: Kind, name: str = Query(..., min_length=1, max_length=255), actor: Actor = Depends(require_actor),
-                      db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                      db: AsyncSession = DB) -> dict[str, Any]:
     """One of them, with the arithmetic behind its risk."""
     return await queue.entity(db, actor.workspace_id, kind, name)
 
 
 @router.get("/logsources")
-async def list_log_sources(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def list_log_sources(actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """Who sends what and who has stopped, the formats read, and today's budget."""
     return {"sources": await queue.log_sources(db, actor.workspace_id), "formats": formats(),
             "today": await logs.used_today(db, actor.workspace_id), "budget": await server_settings.event_budget(db),
@@ -427,6 +434,6 @@ async def list_log_sources(actor: Actor = Depends(require_actor), db: AsyncSessi
 
 @router.get("/siem/overview")
 async def read_overview(hours: int = Query(24, ge=1, le=720), actor: Actor = Depends(require_actor),
-                        db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+                        db: AsyncSession = DB) -> dict[str, Any]:
     """The first screen: volume, alerts by level, what is at risk, and how fast alerts are worked."""
     return await queue.overview(db, actor.workspace_id, hours=hours)

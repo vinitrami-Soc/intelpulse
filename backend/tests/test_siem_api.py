@@ -134,7 +134,7 @@ async def test_splunks_own_refusals(owner, people, browser):
 async def test_a_search_says_what_when_and_what_it_has_in_common(owner):
     await send(owner, ATTACK)
     found = (await owner.get("/api/search", params={"q": "outcome:failure", "limit": 5})).json()
-    assert found["total"] == 12 and not found["capped"] and len(found["events"]) == 5
+    assert found["total"] == 12 and len(found["events"]) == 5
     assert found["events"][0]["t"] > found["events"][-1]["t"]
     assert sum(n for _, n, _ in found["histogram"]) == 12 and found["step"] >= 1000
     assert found["facets"]["source.ip"] == [["203.0.113.10", 12]]

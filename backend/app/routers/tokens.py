@@ -9,15 +9,15 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..models import ApiToken, User, utcnow
 from ..platform import audit, auth, scope
-from ..platform.deps import require_session_admin
+from ..platform.deps import RowId, require_session_admin
 from ..platform.errors import ApiError
 
 router = APIRouter(tags=["tokens"])
@@ -48,7 +48,7 @@ def _out(row: ApiToken, created_by: str | None) -> dict[str, Any]:
 
 @router.get("/tokens")
 async def list_tokens(
-    actor: auth.Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)
+    actor: auth.Actor = Depends(require_session_admin), db: AsyncSession = DB
 ) -> list[dict[str, Any]]:
     rows = (
         await db.execute(
@@ -63,7 +63,7 @@ async def list_tokens(
 
 @router.post("/tokens", status_code=201)
 async def create_token(
-    body: TokenIn, actor: auth.Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)
+    body: TokenIn, actor: auth.Actor = Depends(require_session_admin), db: AsyncSession = DB
 ) -> dict[str, Any]:
     expires = utcnow() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
     try:
@@ -80,9 +80,9 @@ async def create_token(
 
 @router.delete("/tokens/{token_id}", status_code=204)
 async def revoke_token(
-    token_id: int = Path(..., ge=1, le=2**63 - 1),
+    token_id: RowId,
     actor: auth.Actor = Depends(require_session_admin),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> None:
     row = await scope.token_in(db, actor, token_id)
     if row.revoked_at is None:

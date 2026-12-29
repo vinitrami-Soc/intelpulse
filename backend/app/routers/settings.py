@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..db import get_session
+from ..db import DB
 from ..enrichment import PROVIDERS, credentials
 from ..enrichment.credentials import KEY_SLOTS
 from ..ioc import Indicator
@@ -144,14 +144,14 @@ def _provider(name: str):
 
 @router.get("/settings")
 async def read_settings(
-    actor: Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)
+    actor: Actor = Depends(require_session_admin), db: AsyncSession = DB
 ) -> dict[str, Any]:
     return await ws_settings.describe(db, server_box(), actor.workspace_id)
 
 
 @router.patch("/settings")
 async def update_settings(
-    body: SettingsUpdate, actor: Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)
+    body: SettingsUpdate, actor: Actor = Depends(require_session_admin), db: AsyncSession = DB
 ) -> dict[str, Any]:
     ws, box = actor.workspace_id, server_box()
     changed: dict[str, Any] = {}
@@ -198,7 +198,7 @@ async def update_settings(
 
 @router.post("/settings/providers/{name}/test")
 async def test_provider(
-    name: str, actor: Actor = Depends(require_session_admin), db: AsyncSession = Depends(get_session)
+    name: str, actor: Actor = Depends(require_session_admin), db: AsyncSession = DB
 ) -> dict[str, Any]:
     """One lookup of a harmless indicator with this workspace's key, past the cache."""
     provider = _provider(name)
@@ -218,7 +218,7 @@ async def test_provider(
 
 
 @router.get("/workspace")
-async def read_workspace(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def read_workspace(actor: Actor = Depends(require_actor), db: AsyncSession = DB) -> dict[str, Any]:
     """What every member may know about their workspace: its name and which sources answer."""
     workspace = await db.get(Workspace, actor.workspace_id)
     creds = await ws_settings.credentials_for(db, server_box(), actor.workspace_id)

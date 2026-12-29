@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from ..db import DB
 from ..enrichment import PROVIDERS, credentials
 from ..platform.auth import Actor
 from ..platform.box import server_box
@@ -31,7 +31,7 @@ async def list_indicators(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=2**63 - 1),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> list[dict[str, Any]]:
     """Each indicator once: its latest verdict and score, first and last seen, how many
     cases name it, and the providers that flagged it the last time it was triaged."""
@@ -43,7 +43,7 @@ async def list_indicators(
 async def list_campaigns(
     days: int = Query(90, ge=1, le=365),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> dict[str, Any]:
     """Cases of the last `days` days joined when they share a malware family or
     infrastructure (an indicator, or a relation's target such as an ASN). Only an
@@ -57,7 +57,7 @@ async def list_assets(
     q: str = Query("", max_length=200, description="part of the name"),
     limit: int = Query(100, ge=1, le=500),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> dict[str, Any]:
     """The hosts and people pushed alerts named, each with its cases and highest verdict.
     Empty until an integration pushes alerts to POST /api/alerts."""
@@ -68,7 +68,7 @@ async def list_assets(
 async def list_sources(
     days: int = Query(7, ge=1, le=90),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> dict[str, Any]:
     """The workspace's providers (on or off, key set or not) and how each behaved over
     the last `days` days; and the shared offline feeds, with their last refresh."""
@@ -92,7 +92,7 @@ async def list_tickets(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=2**63 - 1),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> list[dict[str, Any]]:
     """Every Jira or ServiceNow ticket raised for one of the workspace's cases, newest
     first, with who raised it and where its report downloads."""
@@ -104,7 +104,7 @@ async def list_narratives(
     days: int = Query(90, ge=1, le=365),
     limit: int = Query(25, ge=1, le=100),
     actor: Actor = Depends(require_actor),
-    db: AsyncSession = Depends(get_session),
+    db: AsyncSession = DB,
 ) -> dict[str, Any]:
     """Each recent case's ATT&CK techniques in tactic order, with the indicators that
     evidence them. Cases with no technique tell no story and are left out."""

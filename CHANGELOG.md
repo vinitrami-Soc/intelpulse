@@ -96,6 +96,17 @@ JSON report are the public interface.
 
 ### Fixed
 
+- **An answer came before the save it spoke of.** A route's transaction was committed after its answer had been
+  sent, which is FastAPI's default: a save that failed (a full disk, a lost connection) had already been
+  answered with success, and a feed's refresh kept the audit log locked until it ended, so every other change on
+  the server waited. The commit comes first now. In 2.0 and 2.1 too.
+- **An admin could set their own password without the current one**, through the team's route and not the console,
+  so whoever held their stolen session could make the account theirs. In 2.0 and 2.1 too.
+- A number too large for its column, a zero byte in text and `{"status": null}` for a case were each a `500`.
+  Every route is now fuzzed from the OpenAPI document (`tests/test_api_fuzz.py`), on SQLite and on Postgres.
+- A search read the events ten times: for the page, the total, the chart, and each list of common values. It reads
+  them twice. On 1.5 million events a user's went from 2.4 s to 0.3, a network's from 7.5 s to 0.35. The total is
+  the total now, and no longer stops at 100,000.
 - **On Postgres, every second task of the worker failed** ("Event loop is closed"): the retention
   sweep, which deletes alert text past its days, the feed refreshes and the heartbeat, so `/healthz`
   stayed green on the ones that worked. Each worker process now keeps one event loop. SQLite was not
