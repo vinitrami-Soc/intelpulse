@@ -7,6 +7,21 @@ JSON report are the public interface.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-30
+
+IntelPulse is a SIEM. It takes logs in, runs 66 detections over them as they arrive, says what an alert is about
+and what to do, puts a risk on hosts, people and addresses with the sum behind it, and carries a case to a
+report, a ticket or STIX. The workbench for pasted alerts is still there, and is what scores a case's indicators.
+Start with [docs/SIEM.md](docs/SIEM.md).
+
+**Updating from 2.x:** `deploy/update.sh v3.0.0`. It backs up first; the migrations run when the app starts and
+keep every account, case, setting, sealed key and audit record. Then:
+
+- a script that still sends the shared `API_TOKEN` of 1.x needs an API token from the console;
+- log events are new on the disk, at 1 to 2 KB each: [SERVER.md](docs/SERVER.md#logs) says how to size it;
+- two fixes below are for faults 2.0 and 2.1 have as well: an answer sent before its save, and an admin's own
+  password set without the current one. They are reason enough to update.
+
 ### Added
 
 - **A SIEM engine** (`backend/app/siem`), the core of 3.0:
@@ -550,7 +565,8 @@ author's portfolio repository, and its full history moved here with it.
   workbench, the site and console, phones and tablets, and hostile input.
   `pip-audit` runs weekly.
 
-[Unreleased]: https://github.com/vinitrami-Soc/intelpulse/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/vinitrami-Soc/intelpulse/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/vinitrami-Soc/intelpulse/releases/tag/v3.0.0
 [2.1.0]: https://github.com/vinitrami-Soc/intelpulse/releases/tag/v2.1.0
 [2.0.0]: https://github.com/vinitrami-Soc/intelpulse/releases/tag/v2.0.0
 [1.0.1]: https://github.com/vinitrami-Soc/intelpulse/releases/tag/v1.0.1

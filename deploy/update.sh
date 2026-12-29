@@ -2,7 +2,7 @@
 # Move an IntelPulse server to a version of the code (docs/DEPLOY.md):
 #
 #   deploy/update.sh            the branch this checkout follows, at its newest commit
-#   deploy/update.sh v2.1.0     a release tag, or any branch (main) or commit
+#   deploy/update.sh v3.0.0     a release tag, or any branch (main) or commit
 #
 # Backs the database up first, fetches the code, pulls the database's, Redis's and the tunnel's
 # images and rebuilds on a fresh base image (their security fixes), restarts, waits for the server
@@ -34,7 +34,7 @@ if "${git[@]}" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   fi
   if [ -z "$target" ] && ! "${git[@]}" symbolic-ref --quiet HEAD >/dev/null; then
-    echo "update: this checkout is on a release, not a branch: name the version (deploy/update.sh v2.1.0, or main)" >&2
+    echo "update: this checkout is on a release, not a branch: name the version (deploy/update.sh v3.0.0, or main)" >&2
     exit 1
   fi
 fi
