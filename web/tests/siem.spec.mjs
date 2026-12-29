@@ -155,9 +155,11 @@ async function search() {
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Tab");
   check("the search box finishes a value it has seen", /^user:j\.okafor\s*$/.test(await page.inputValue("#q-in")), await page.inputValue("#q-in"));
+  await page.evaluate(() => { document.querySelector("#q-out").firstElementChild.dataset.old = ""; });
   await page.keyboard.press("Enter");
   check("Enter runs it, and the search is in the address", await until(page, () => /q=user/.test(location.hash)));
-  await page.waitForSelector('.facets [data-only="event.dataset"]');
+  /* the list of the search before is there until this one's answer takes its place */
+  await until(page, () => !document.querySelector("#q-out [data-old]") && document.querySelector('.facets [data-only="event.dataset"]'));
   /* Found, read and clicked in one evaluate. The answer to Enter takes the place of the list before it,
      and $eval looks for the button in one step and calls the function in another: the click could land
      on a button that had just been taken away. */
