@@ -1,0 +1,238 @@
+title: Many failed sign-ins from one address
+name: auth_bruteforce
+description: One source address failed to sign in to one system at least ten times in five minutes. Someone, or something, is guessing passwords.
+level: medium
+tags: [attack.t1110.001]
+correlation:
+  type: event_count
+  rules: [auth_failure]
+  group-by: [source.ip, host.name]
+  timespan: 5m
+  condition: {gte: 10}
+falsepositives:
+  - A service or a script with an old password
+  - A shared address, such as an office or a VPN exit
+intelpulse:
+  fold: 1h
+  respond:
+    - Check whether any sign-in from this address worked, before and after.
+    - Block the address at the edge if it has no business here.
+    - Turn off password sign-in where a key or single sign-on can replace it.
+---
+title: One address tried many accounts
+name: auth_password_spray
+description: One source address failed to sign in to at least eight different accounts in ten minutes. Trying one password on many accounts stays under a lockout limit.
+level: high
+tags: [attack.t1110.003]
+correlation:
+  type: value_count
+  rules: [auth_failure]
+  group-by: [source.ip]
+  timespan: 10m
+  condition: {gte: 8, field: user.name}
+falsepositives: [A sign-in proxy that hides its clients' addresses]
+intelpulse:
+  fold: 2h
+  respond:
+    - Look for a success from this address among the accounts it tried.
+    - Reset the password of any account it got into, and end its sessions.
+    - Block the address, and look for the same accounts being tried from others.
+---
+title: Password guessed after many failures
+name: auth_bruteforce_success
+description: An address that had just failed at least ten times signed in. Treat the account as taken over until shown otherwise.
+level: critical
+tags: [attack.t1110, attack.t1078]
+correlation:
+  type: temporal_ordered
+  rules: [auth_bruteforce, auth_success]
+  group-by: [source.ip, host.name]
+  timespan: 30m
+falsepositives: [A person who had forgotten a password and then found it]
+intelpulse:
+  fold: 6h
+  respond:
+    - Disable the account and end its sessions now; ask questions after.
+    - List everything the account did since the sign-in, starting with new accounts, keys and scheduled jobs.
+    - Block the source address and search for it on every other system.
+---
+title: One account, two countries, one hour
+name: auth_two_countries
+description: The same account signed in from two countries within an hour, faster than a person travels.
+level: high
+tags: [attack.t1078.004]
+correlation:
+  type: value_count
+  rules: [auth_success_with_country]
+  group-by: [user.name]
+  timespan: 1h
+  condition: {gte: 2, field: source.geo.country}
+falsepositives:
+  - A VPN or a mobile network that leaves through another country
+intelpulse:
+  fold: 6h
+  respond:
+    - Ask the person, on a channel other than email, whether both were them.
+    - If not, reset the password, end every session and review the account's multi-factor devices.
+---
+title: Multi-factor prompts refused again and again
+name: mfa_fatigue
+description: An account refused at least five multi-factor prompts in ten minutes. Someone has the password and is hoping for one careless tap.
+level: high
+tags: [attack.t1621]
+correlation:
+  type: event_count
+  rules: [mfa_refused]
+  group-by: [user.name]
+  timespan: 10m
+  condition: {gte: 5}
+intelpulse:
+  fold: 2h
+  respond:
+    - Reset the password. It is known to someone else.
+    - Check that no prompt was approved in the same hour.
+    - Move the account to number matching or a passkey.
+---
+title: Root signed in over SSH from the internet
+name: ssh_root_from_internet
+description: The root account signed in over SSH from a public address.
+level: high
+tags: [attack.t1078.003, attack.t1021.004]
+logsource: {product: linux, service: sshd}
+detection:
+  selection: {event.action: logon, event.outcome: success, user.name: root}
+  filter_internal:
+    source.ip|cidr: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 100.64.0.0/10, 'fc00::/7', '::1/128']
+  condition: selection and not filter_internal
+intelpulse:
+  group_by: [host.name, source.ip]
+  fold: 12h
+  respond:
+    - Confirm who it was. If nobody did it, isolate the host.
+    - Set PermitRootLogin no, and sign in as a named person.
+---
+title: Remote desktop sign-in from the internet
+name: rdp_from_internet
+description: A Windows host accepted a remote desktop sign-in from a public address.
+level: high
+tags: [attack.t1133, attack.t1021.001]
+logsource: {product: windows, service: security}
+detection:
+  selection: {EventID: 4624, LogonType: [10, 7], IpAddress|exists: true}
+  filter_internal:
+    source.ip|cidr: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16, 100.64.0.0/10, 'fc00::/7', '::1/128', 'fe80::/10']
+  selection_address: {source.ip|exists: true}
+  condition: selection and selection_address and not filter_internal
+intelpulse:
+  group_by: [host.name, user.name, source.ip]
+  fold: 12h
+  respond:
+    - Confirm the person and the address.
+    - Close port 3389 to the internet; put remote desktop behind a VPN or a gateway.
+---
+title: Kerberoasting
+name: kerberoasting
+description: One account asked for at least five different services' Kerberos tickets with the old RC4 cipher in five minutes. Such tickets can be cracked offline for the services' passwords.
+level: high
+tags: [attack.t1558.003]
+correlation:
+  type: value_count
+  rules: [kerberos_rc4_ticket]
+  group-by: [user.name]
+  timespan: 5m
+  condition: {gte: 5, field: winlog.ServiceName}
+falsepositives: [An old application server that cannot use AES]
+intelpulse:
+  fold: 6h
+  respond:
+    - Find the host the requests came from, and what ran on it.
+    - Give the requested service accounts long random passwords, or make them managed accounts.
+---
+title: An administrator role was granted
+name: admin_role_granted
+description: A person or an application was given an administrator's role in the cloud or the identity provider.
+level: high
+tags: [attack.t1098.003]
+logsource: {category: iam}
+detection:
+  granted: {event.action: role_granted}
+  aws_admin:
+    event.dataset: aws.cloudtrail
+    aws.requestParameters.policyArn|contains: [AdministratorAccess, IAMFullAccess, PowerUserAccess]
+  aws_inline:
+    event.dataset: aws.cloudtrail
+    event.code: PutUserPolicy
+  other:
+    event.dataset: [okta.system, azure.audit]
+  condition: granted and (aws_admin or aws_inline or other)
+falsepositives: [A planned change; check it against the change record]
+intelpulse:
+  group_by: [user.name, user.target.name]
+  respond:
+    - Match it to a change request. If there is none, remove the role.
+    - Review what the granting account did in the last day.
+---
+title: Added to a privileged group
+name: admin_group_member_added
+description: An account was added to a group that administers machines or the domain.
+level: high
+tags: [attack.t1098.007]
+logsource: {category: iam}
+detection:
+  selection:
+    event.action: group_member_added
+    group.name: [sudo, wheel, root, adm, docker, Administrators, Domain Admins, Enterprise Admins, Schema Admins, Account Operators, Backup Operators, Remote Desktop Users, DnsAdmins]
+  condition: selection
+intelpulse:
+  group_by: [host.name, user.target.name, group.name]
+  respond:
+    - Match it to a change request. If there is none, take the account out of the group and disable it.
+    - Find who made the change, and from where.
+---
+title: New account made an administrator within the hour
+name: new_account_made_admin
+description: An account was created and added to a privileged group within an hour, on the same host. That is how an intruder keeps a way back in.
+level: critical
+tags: [attack.t1136, attack.t1098.007]
+correlation:
+  type: temporal
+  rules: [account_created, admin_group_member_added]
+  group-by: [host.name, user.target.name]
+  timespan: 1h
+intelpulse:
+  fold: 12h
+  respond:
+    - Disable the new account.
+    - Work back from the account that created it. It, or its host, is likely compromised.
+---
+title: Multi-factor sign-in was turned off
+name: mfa_disabled
+description: An account's multi-factor device was removed or deactivated.
+level: medium
+tags: [attack.t1556.006]
+logsource: {category: iam}
+detection:
+  selection: {event.action: mfa_disabled, event.outcome: success}
+  condition: selection
+falsepositives: [A lost phone, handled by the help desk]
+intelpulse:
+  group_by: [user.name, user.target.name]
+  respond:
+    - Call the person back on a number you already have, and confirm they asked.
+    - If they did not, end the account's sessions and enrol a new device with them.
+---
+title: Sign-in that Microsoft marked as risky
+name: entra_risky_signin
+description: Microsoft Entra ID rated a successful sign-in as high risk.
+level: high
+tags: [attack.t1078.004]
+logsource: {product: azure, service: signinlogs}
+detection:
+  selection: {event.outcome: success, riskLevelDuringSignIn: high}
+  condition: selection
+intelpulse:
+  group_by: [user.name]
+  fold: 12h
+  respond:
+    - End the account's sessions and reset its password.
+    - Look at the mailbox rules and consented apps made since.

@@ -26,5 +26,9 @@ redis==8.2.1
 # --- background work ---
 celery[redis]==5.7.0   # [redis]: kombu 5.7 needs `packaging` for the Redis broker only under this extra
 
+# --- the SIEM: rules and parsers are YAML; a rule's regular expression runs with a time limit ---
+PyYAML==6.0.5
+regex==2026.12.10
+
 # --- offline datasets ---
 geoip2==5.4.0
