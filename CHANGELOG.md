@@ -7,6 +7,27 @@ JSON report are the public interface.
 
 ## [Unreleased]
 
+### Changed
+
+- ATT&CK is Enterprise 20.2, from one table generated from MITRE's release
+  (`scripts/build_attack.py`) that both engines read, in place of two kept by hand. MITRE split
+  Defense Evasion into Stealth and Defense Impairment; a technique now lists every tactic it serves,
+  a sub-technique carries its parent's name, and an id MITRE has revoked resolves to its replacement.
+
+- Python 3.13 in the image and in CI. Every dependency is at its newest release that was at least ten
+  days old, and `cloudflared` is 2026.12.2.
+
+### Fixed
+
+- **On Postgres, every second task of the worker failed** ("Event loop is closed"): the retention
+  sweep, which deletes alert text past its days, the feed refreshes and the heartbeat, so `/healthz`
+  stayed green on the ones that worked. Each worker process now keeps one event loop. SQLite was not
+  affected. On a server, `deploy/update.sh` is enough: the next hourly sweep deletes what is overdue.
+
+### Removed
+
+- `bulk_triage`, a task nothing called, and `VIRUSTOTAL_API_KEY`, a setting nothing read.
+
 ## [2.1.0] - 2026-11-05
 
 The release to launch a server with. The report briefs first and prints as a designed PDF, the

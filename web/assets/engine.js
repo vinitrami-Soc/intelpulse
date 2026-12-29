@@ -8,10 +8,12 @@
  * the static GitHub Pages build has to run with no backend at all.
  */
 (function (root, factory) {
-  const api = factory();
+  /* the generated content (ATT&CK among it): a script before this one in a page, a module in Node */
+  const content = root.INTELPULSE_CONTENT || (typeof require === "function" ? require("./siem-content.js") : null);
+  const api = factory(content);
   root.IntelPulseEngine = api;
   if (typeof module === "object" && module.exports) module.exports = api;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (content) {
   "use strict";
 
   // ---------------------------------------------------------------- weights
@@ -26,22 +28,8 @@
   const THRESHOLDS = { low: 15, medium: 40, high: 70, critical: 85 };
   const GREYNOISE_BENIGN_MULTIPLIER = 0.45;
 
-  const ATTACK = {
-    T1071: ["Application Layer Protocol", "Command and Control"],
-    "T1071.001": ["Web Protocols", "Command and Control"],
-    T1090: ["Proxy", "Command and Control"],
-    T1105: ["Ingress Tool Transfer", "Command and Control"],
-    T1566: ["Phishing", "Initial Access"],
-    "T1566.002": ["Spearphishing Link", "Initial Access"],
-    T1190: ["Exploit Public-Facing Application", "Initial Access"],
-    T1110: ["Brute Force", "Credential Access"],
-    T1595: ["Active Scanning", "Reconnaissance"],
-    "T1583.003": ["Acquire Infrastructure: Virtual Private Server", "Resource Development"],
-    T1486: ["Data Encrypted for Impact", "Impact"],
-    T1498: ["Network Denial of Service", "Impact"],
-    T1499: ["Endpoint Denial of Service", "Impact"],
-    T1078: ["Valid Accounts", "Defense Evasion"]
-  };
+  /* MITRE ATT&CK, Enterprise: the server's own table (backend/app/siem/attack.py), generated */
+  const ATTACK = content.attack;
   const TAG_TECHNIQUES = [
     ["brute", "T1110"], ["ssh", "T1110"], ["phish", "T1566"], ["ransom", "T1486"],
     ["locker", "T1486"], ["ddos", "T1498"], ["dos attack", "T1499"], ["port scan", "T1595"],
@@ -242,11 +230,14 @@
     return ids;
   }
 
+  /* An id MITRE has revoked resolves to its replacement; each technique once, as first named. */
   function describeTechniques(ids) {
-    return ids.map((id) => {
-      const entry = ATTACK[id] || ["Unmapped technique", "Unknown"];
+    const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
+    return Array.from(new Set(ids.map((id) => own(ATTACK.revoked, id) || id))).map((id) => {
+      const entry = own(ATTACK.techniques, id) || ["Unmapped technique", []];
+      const tactics = entry[1].map((n) => ATTACK.tactics[n]);
       return {
-        id: id, name: entry[0], tactic: entry[1],
+        id: id, name: entry[0], tactic: tactics[0] || "Unknown", tactics: tactics,
         url: "https://attack.mitre.org/techniques/" + id.replace(".", "/") + "/"
       };
     });

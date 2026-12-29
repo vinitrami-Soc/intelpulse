@@ -74,7 +74,6 @@ class Settings(BaseSettings):
     otx_api_key: str | None = None
     greynoise_api_key: str | None = None
     abusech_auth_key: str | None = None   # shared by ThreatFox + URLhaus
-    virustotal_api_key: str | None = None
 
     # --- provider behaviour ----------------------------------------------
     provider_timeout_seconds: float = 8.0

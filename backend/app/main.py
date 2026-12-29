@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -69,6 +71,44 @@ MaxMind GeoLite2, Feodo Tracker / FireHOL and an NVD CVE slice.
 """
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Before anything touches the database: a server that cannot seal
+    # alert text and secrets must not start at all.
+    server_box()
+    await init_db()
+    # once: 1.x's provider keys move from the environment into the default organization
+    async with session_scope() as db:
+        await workspace_settings.import_env_keys(db, server_box())
+        await workspace_settings.import_env_sinks(db, server_box())
+    await cache.connect()
+    configured = [p.name for p in PROVIDERS if p.configured()]
+    logger.info(
+        "%s ready — live providers: %s",
+        settings.app_name,
+        ", ".join(configured) or "none (offline sources only)",
+    )
+    if settings.cors_allows_any:
+        logger.warning(
+            "CORS_ORIGINS is '*': any page in any browser can call this API and "
+            "the cross-origin write guard is off — list the dashboard's origin instead"
+        )
+    if settings.api_token:
+        logger.warning(
+            "API_TOKEN (IntelPulse 1.x) is set: it still works for the endpoints 1.x had, "
+            "but it is deprecated; create scoped API tokens instead"
+        )
+    # The code itself stays out of the log: logs travel, and whoever enters it first owns the server.
+    async with session_scope() as db:
+        if await accounts.needs_setup(db):
+            logger.warning(
+                "no one has an account yet: run `python -m app.cli setup-code` for the one-time "
+                "setup code, then open the console and enter it"
+            )
+    yield
+    await cache.close()
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title=f"{settings.app_name} API",
@@ -77,6 +117,7 @@ def create_app() -> FastAPI:
         docs_url="/docs" if docs_enabled() else None,
         redoc_url="/redoc" if docs_enabled() else None,
         openapi_url="/openapi.json",
+        lifespan=lifespan,
     )
 
     # Added innermost first; a request meets them in the reverse order:
@@ -140,45 +181,6 @@ def create_app() -> FastAPI:
     signed_in = [Depends(require_actor)]
     for module in (triage, alerts, cases, lists, intel, tokens, settings_router, team, profile, views, server, invites):
         app.include_router(module.router, prefix="/api", responses=refusals, dependencies=signed_in)
-
-    @app.on_event("startup")
-    async def _startup() -> None:
-        # Before anything touches the database: a server that cannot seal
-        # alert text and secrets must not start at all.
-        server_box()
-        await init_db()
-        # once: 1.x's provider keys move from the environment into the default organization
-        async with session_scope() as db:
-            await workspace_settings.import_env_keys(db, server_box())
-            await workspace_settings.import_env_sinks(db, server_box())
-        await cache.connect()
-        configured = [p.name for p in PROVIDERS if p.configured()]
-        logger.info(
-            "%s ready — live providers: %s",
-            settings.app_name,
-            ", ".join(configured) or "none (offline sources only)",
-        )
-        if settings.cors_allows_any:
-            logger.warning(
-                "CORS_ORIGINS is '*': any page in any browser can call this API and "
-                "the cross-origin write guard is off — list the dashboard's origin instead"
-            )
-        if settings.api_token:
-            logger.warning(
-                "API_TOKEN (IntelPulse 1.x) is set: it still works for the endpoints 1.x had, "
-                "but it is deprecated; create scoped API tokens instead"
-            )
-        # The code itself stays out of the log: logs travel, and whoever enters it first owns the server.
-        async with session_scope() as db:
-            if await accounts.needs_setup(db):
-                logger.warning(
-                    "no one has an account yet: run `python -m app.cli setup-code` for the one-time "
-                    "setup code, then open the console and enter it"
-                )
-
-    @app.on_event("shutdown")
-    async def _shutdown() -> None:
-        await cache.close()
 
     if settings.web_dir is not None and (settings.web_dir / "index.html").is_file():
         @app.get("/assets/mode.json", include_in_schema=False)

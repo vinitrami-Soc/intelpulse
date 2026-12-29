@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
-TMP_DB = Path(tempfile.gettempdir()) / "intelpulse-test.db"
+# one file for each pytest-xdist worker, so `pytest -n` runs the suite in parallel
+TMP_DB = Path(tempfile.gettempdir()) / f"intelpulse-test-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}.db"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TMP_DB}"
 os.environ.pop("REDIS_URL", None)
 # A fixed test key (32 bytes, base64): the server refuses to start without one.
@@ -39,11 +41,6 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-def _drop_everything(connection) -> None:
-    Base.metadata.drop_all(connection)
-    connection.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
-
-
 def _build_at_head(connection) -> None:
     """The models' schema, stamped at the newest migration. Faster than running
     every migration for every test; tests/test_platform_migrations.py proves the
@@ -55,14 +52,23 @@ def _build_at_head(connection) -> None:
     command.stamp(alembic_config(connection), "head")
 
 
+TEMPLATE_DB = TMP_DB.with_suffix(".template.db")
+TEMPLATE_DB.unlink(missing_ok=True)   # last run's schema is not this one's
+
+
 @pytest_asyncio.fixture
 async def clean_db():
-    async with engine.begin() as conn:
-        await conn.run_sync(_drop_everything)
-        await conn.run_sync(_build_at_head)
+    """A new database for each test: built once, then copied, which is a hundred times faster."""
+    await engine.dispose()
+    if not TEMPLATE_DB.exists():
+        TMP_DB.unlink(missing_ok=True)
+        async with engine.begin() as conn:
+            await conn.run_sync(_build_at_head)
+        await engine.dispose()
+        shutil.copyfile(TMP_DB, TEMPLATE_DB)
+    shutil.copyfile(TEMPLATE_DB, TMP_DB)
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(_drop_everything)
+    await engine.dispose()
 
 
 @pytest_asyncio.fixture

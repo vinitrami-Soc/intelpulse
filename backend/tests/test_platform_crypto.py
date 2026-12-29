@@ -70,8 +70,8 @@ async def test_the_server_will_not_start_without_a_key(monkeypatch):
     server_box.cache_clear()
     try:
         with pytest.raises(KeyMissingError, match="ENCRYPTION_KEY"):
-            for handler in app.router.on_startup:
-                await handler()
+            async with app.router.lifespan_context(app):
+                pass
     finally:
         server_box.cache_clear()
 
