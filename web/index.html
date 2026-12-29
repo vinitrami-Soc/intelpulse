@@ -28,6 +28,7 @@
 <link rel="preload" href="assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts.css">
 <link rel="stylesheet" href="assets/suite.css">
+<link rel="stylesheet" href="assets/console.css">
 </head>
 <body>
 
@@ -60,6 +61,14 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke-linecap="round"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.2 13.9 9l5.8 1.9-5.8 1.9L12 18.6l-1.9-5.8L4.3 10.9 10.1 9Z" stroke-linejoin="round"/><path d="M18.5 3v3.4M20.2 4.7h-3.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2.5h-15Z" stroke-linejoin="round"/><path d="M10 21h4" stroke-linecap="round"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="6.5" rx="2"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><path d="M7 7.25h.01M7 16.75h.01" stroke-linecap="round" stroke-width="2.4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" stroke-linecap="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" /></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l9-11h-6.5Z" stroke-linejoin="round"/></symbol>
   <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></symbol>
 </defs></svg>
 
@@ -351,19 +360,53 @@
 </main>
 
 <!-- ══════════════════════════════════════════════════════ CONSOLE ══ -->
-<main id="page-console" class="wrap page-console" hidden>
+<main id="page-console" class="page-console" hidden>
   <div class="console" id="console-full">
     <div class="drawer-scrim" id="drawer-scrim"></div>
-    <aside class="side" id="console-side">
+    <aside class="side" id="console-side" aria-label="Console">
       <div class="side-logo">
-        <span class="mk"><svg><use href="#i-pulse"/></svg></span><b translate="no">IntelPulse</b>
+        <span class="mk"><svg aria-hidden="true"><use href="#i-pulse"/></svg></span><b translate="no">IntelPulse</b>
       </div>
-      <button class="round-btn side-close" id="side-close" aria-label="Close the menu"><svg><use href="#i-close"/></svg></button>
-      <div id="side-nav-full"></div>
+      <button class="round-btn side-close" id="side-close" aria-label="Close the menu"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      <nav id="side-nav-full" aria-label="Panes"></nav>
+      <div class="side-foot">
+        <div class="side-who" id="side-who"></div>
+        <a href="#/signin" id="c-signin"><svg aria-hidden="true"><use href="#i-user"/></svg><span>Sign in</span></a>
+        <button type="button" id="c-signout" hidden><svg aria-hidden="true"><use href="#i-user"/></svg><span>Sign out</span></button>
+        <button type="button" id="c-ask"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Ask the assistant</span></button>
+        <button type="button" id="c-theme"><svg aria-hidden="true"><use href="#i-moon"/></svg><span>Dark theme</span></button>
+        <a href="#/home"><svg aria-hidden="true"><use href="#i-back"/></svg><span>Back to the site</span></a>
+      </div>
     </aside>
-    <div class="console-main" id="console-body"></div>
+    <div class="shell-main">
+      <header class="topbar" id="topbar">
+        <button class="round-btn" id="c-collapse" type="button" aria-label="Collapse sidebar"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+        <button class="omni" id="omni" type="button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-search"/></svg><span>Search events, people, hosts, alerts</span><kbd>Ctrl K</kbd></button>
+        <div class="top-right">
+          <label class="sr-only" for="c-range">Time range</label>
+          <select class="wb-field" id="c-range"></select>
+          <button class="live" id="c-live" type="button" aria-pressed="true" aria-label="Live events" hidden></button>
+          <div class="launch">
+            <button class="btn btn-flame" id="c-launch" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="launch-menu" hidden><svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Launch an attack</span></button>
+            <div class="launch-menu" id="launch-menu" hidden></div>
+          </div>
+        </div>
+        <i class="shell-load" id="shell-load" hidden></i>
+      </header>
+      <section class="raid" id="attack" aria-live="polite" aria-label="Attack under way" hidden></section>
+      <div class="console-main" id="console-body"></div>
+    </div>
   </div>
 </main>
+
+<div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Go anywhere, find anything" hidden>
+  <div class="pal">
+    <label class="pal-field"><svg aria-hidden="true"><use href="#i-search"/></svg><span class="sr-only">Search</span>
+      <input id="pal-in" type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="A pane, a host, a person, an address, or words in a log"></label>
+    <ul id="pal-list" role="listbox" aria-label="Results"></ul>
+    <p class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></p>
+  </div>
+</div>
 
 <!-- ══════════════════════════════════════════════ SIGN IN · SET UP ══ -->
 <!-- Server mode only (assets/data.js): the forms that get a person into the console. -->
@@ -405,9 +448,14 @@
      and the synthetic dataset, then the two panes built on them -->
 <script src="assets/siem-content.js" defer></script>
 <script src="assets/engine.js" defer></script>
+<!-- the SIEM: the server's engine in the tab, the synthetic company, and the API answered over both -->
+<script src="assets/siem-engine.js" defer></script>
+<script src="assets/siem-sample.js" defer></script>
+<script src="assets/siem-demo.js" defer></script>
 <script src="assets/charts.js" defer></script>
 <script src="assets/demo-data.js" defer></script>
 <script src="assets/data.js" defer></script>
+<script src="assets/demo-live.js" defer></script>
 <script src="assets/account.js" defer></script>
 <script src="assets/report.js" defer></script>
 <script src="assets/console-panes.js" defer></script>
@@ -417,6 +465,9 @@
 <!-- the server's views: after the panes and the model, which they draw with -->
 <script src="assets/console-server.js" defer></script>
 <script src="assets/console-admin.js" defer></script>
+<!-- the SIEM's panes, written once for the API, and the shell around every pane -->
+<script src="assets/siem-panes.js" defer></script>
+<script src="assets/console-shell.js" defer></script>
 <script src="assets/suite.js" defer></script>
 </body>
 </html>

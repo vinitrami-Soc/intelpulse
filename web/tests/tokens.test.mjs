@@ -36,7 +36,8 @@ const read = (name) => readFileSync(join(assets, name), "utf8");
    it copies to the reference, so a recolour happens in one place. */
 const SUITE_CSS = read("suite.css");
 const TOKENS_CSS = read("tokens.css");
-const SOURCES = ["charts.js", "console-panes.js", "console-server.js", "console-admin.js", "account.js", "data.js"].map((name) => [name, read(name)]);
+const CONSOLE_CSS = read("console.css");
+const SOURCES = ["charts.js", "console-panes.js", "console-server.js", "console-admin.js", "account.js", "data.js", "siem-panes.js", "console-shell.js", "demo-live.js"].map((name) => [name, read(name)]);
 
 /** Strip comments so a hex quoted in prose does not fail the build. */
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -85,6 +86,11 @@ test("the workbench and graph styles take their colour from tokens", () => {
   assert.deepEqual(offenders, [], "raw hex in workbench or graph rules: " + JSON.stringify(offenders));
 });
 
+test("the console's stylesheet has no colour of its own", () => {
+  const css = stripComments(CONSOLE_CSS);
+  assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b(?=[^{}]*\})|\b(?:rgba?|hsla?|oklch)\([^)]*\)/g) || [], [], "console.css takes every colour from suite.css");
+});
+
 test("component JavaScript never hard-codes a colour", () => {
   for (const [name, source] of SOURCES) {
     const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -121,8 +127,8 @@ test("every severity has a token in both themes", () => {
 });
 
 test("only transform and opacity are animated", () => {
-  assert.doesNotMatch(SUITE_CSS, /transition:\s*all/, "transition: all is forbidden");
-  const keyframeBodies = extractBlocks(stripComments(SUITE_CSS), "@keyframes");
+  for (const css of [SUITE_CSS, CONSOLE_CSS]) assert.doesNotMatch(css, /transition:\s*all/, "transition: all is forbidden");
+  const keyframeBodies = extractBlocks(stripComments(SUITE_CSS + CONSOLE_CSS), "@keyframes");
   assert.ok(keyframeBodies.length >= 4, "found only " + keyframeBodies.length + " @keyframes");
   const animatable = /^(transform|opacity|translate|scale|rotate|box-shadow|background|content|)$/;
   for (const body of keyframeBodies) {
@@ -137,15 +143,17 @@ test("only transform and opacity are animated", () => {
 });
 
 test("reduced motion, forced colours and coarse pointers are all handled", () => {
-  assert.match(SUITE_CSS, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(SUITE_CSS, /@media \(forced-colors: active\)/);
-  assert.match(SUITE_CSS, /@media \(pointer: coarse\)/);
+  for (const css of [SUITE_CSS, CONSOLE_CSS]) {
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+    assert.match(css, /@media \(forced-colors: active\)/);
+    assert.match(css, /@media \(pointer: coarse\)/);
+  }
 });
 
-test("every custom property suite.css reads is one it defines", () => {
+test("every custom property the stylesheets read is one they define", () => {
   /* --r-md was read in two rules and defined nowhere, so both fell back to a
      radius of zero without a word. A var() with its own fallback is exempt. */
-  const css = stripComments(SUITE_CSS);
+  const css = stripComments(SUITE_CSS + CONSOLE_CSS);
   const defined = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
   const missing = [...new Set([...css.matchAll(/var\((--[\w-]+)\s*\)/g)].map((m) => m[1]))]
     .filter((name) => !defined.has(name));
@@ -174,7 +182,7 @@ test("suite.css carries the severity and ramp values exactly as validated", () =
 const PAGES = ["index.html", "workbench.html", "explorer.html", "product.html", "privacy.html", "help.html",
   "about.html", "terms.html"]
   .map((name) => [name, readFileSync(join(here, "..", name), "utf8")]);
-const SHEETS = [["suite.css", SUITE_CSS]];
+const SHEETS = [["suite.css", SUITE_CSS], ["console.css", CONSOLE_CSS]];
 
 test("no focus outline is removed without a visible replacement", () => {
   for (const [name, css] of SHEETS) {
@@ -307,17 +315,12 @@ test("a modal scrim is dark enough to isolate what it sits under", () => {
   /* Below about 40% the page behind a drawer or a dialog still competes for
      attention on a light surface. The console's drawer and the workbench's
      scoring dialog sit on the same page and should isolate it the same way. */
-  const alphaOf = (match) => Number(match[1].split(",")[3]);
-  const drawer = SUITE_CSS.match(/\.drawer-scrim\s*\{[^}]*rgba\(([^)]+)\)/);
-  const dialog = SUITE_CSS.match(/\.wb-dialog::backdrop\s*\{[^}]*rgba\(([^)]+)\)/);
-  assert.ok(drawer, "suite.css declares no drawer scrim");
-  assert.ok(dialog, "suite.css declares no backdrop for the workbench dialog");
-  for (const [name, alpha] of [["drawer", alphaOf(drawer)], ["dialog", alphaOf(dialog)]]) {
-    assert.ok(alpha >= 0.4 && alpha <= 0.6,
-      "the " + name + " scrim is " + Math.round(alpha * 100) + "% — outside the 40-60% band");
+  const scrims = [...SUITE_CSS.matchAll(/--scrim:\s*rgba\(([^)]+)\)/g)].map((m) => Number(m[1].split(",")[3]));
+  assert.equal(scrims.length, 2, "one scrim for each theme");
+  scrims.forEach((alpha) => assert.ok(alpha >= 0.4 && alpha <= 0.6, "a scrim of " + Math.round(alpha * 100) + "% is outside the 40-60% band"));
+  for (const [css, over] of [[SUITE_CSS, /\.drawer-scrim\s*\{[^}]*var\(--scrim\)/], [SUITE_CSS, /\.wb-dialog::backdrop\s*\{[^}]*var\(--scrim\)/], [CONSOLE_CSS, /\.palette\s*\{[^}]*var\(--scrim\)/]]) {
+    assert.match(css, over, "a drawer or a dialog darkens the page its own way");
   }
-  assert.ok(Math.abs(alphaOf(drawer) - alphaOf(dialog)) <= 0.06,
-    "the drawer and the dialog scrim differently: " + alphaOf(drawer) + " vs " + alphaOf(dialog));
 });
 
 test("an icon's stroke is set by its size, not by whoever added it", () => {
@@ -331,7 +334,7 @@ test("an icon's stroke is set by its size, not by whoever added it", () => {
   const strokeFor = (px) => (TIERS.find(([limit]) => px <= limit) || [0, 1.3])[1];
 
   const wrong = [];
-  for (const [name, css] of [["suite.css", SUITE_CSS]]) {
+  for (const [name, css] of SHEETS) {
     for (const rule of stripComments(css).split("}")) {
       const size = rule.match(/width:\s*(\d+)px/);
       const stroke = rule.match(/stroke-width:\s*([\d.]+)/);

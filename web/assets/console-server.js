@@ -1,10 +1,8 @@
-/* IntelPulse · the console's views on a server's own data (spec 9.2).
+/* IntelPulse · cases, indicators, campaigns and sources, and the kit every pane is built with.
  *
- * Signed in to an IntelPulse server, every view reads the workspace's own cases
- * from the API instead of the bundled sample: the overview's bands and trend,
- * the attack surface pushed alerts name, the triage history and queue, every
- * indicator, the attack narratives, the sources and the tickets. The demo keeps
- * its sample views (suite.js) and never loads anything from here.
+ * Cases and Indicators are written for the API, whoever answers it: a server, or the demo in the tab
+ * (demo-live.js). Campaigns and Sources read a server; the demo keeps its own (console-panes.js,
+ * suite.js).
  *
  * Each view is { title, sub, body(), mount(root, ctx) }, like the panes in
  * console-panes.js: body() is the frame, painted at once; mount() fetches and
@@ -19,8 +17,7 @@
   "use strict";
 
   const U = (window.IntelPulsePanes && window.IntelPulsePanes.util) || null;
-  const MODEL = window.IntelPulseConsole;
-  if (!U || !MODEL) return;   // suite.js falls back to the sample views
+  if (!U) return;
   const { esc, safeUrl, badge, formatWhen } = U;
 
   const $ = (sel, scope) => (scope || document).querySelector(sel);
@@ -34,37 +31,10 @@
   const when = (value) => (value ? formatWhen(value) : "never");
 
   const BANDS = ["critical", "high", "medium", "low", "informational"];
-  const RANK = { informational: 0, low: 1, medium: 2, high: 3, critical: 4 };
   const STATUS = { new: "Awaiting triage", in_progress: "In progress", closed: "Closed" };
   const REASONS = { true_positive: "true positive", false_positive: "false positive", benign: "benign", duplicate: "duplicate" };
-  const statusText = (row) => (row.status === "closed" && REASONS[row.closed_reason]
-    ? "Closed, " + REASONS[row.closed_reason] : STATUS[row.status] || "Awaiting triage");
-
   /* The session's request: same origin, the cookie, the CSRF token on writes. */
   const request = (path, options) => window.IntelPulseData.request(path, options);
-
-  /* Seconds as a person says them: "45 s", "3 h 20 min", "2 d 4 h". */
-  function duration(seconds) {
-    const s = whole(seconds);
-    if (s < 60) return s + " s";
-    const m = Math.round(s / 60);
-    if (m < 60) return m + " min";
-    const h = Math.floor(m / 60);
-    if (h < 48) return h + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
-    const d = Math.floor(h / 24);
-    return d + " d" + (h % 24 ? " " + (h % 24) + " h" : "");
-  }
-
-  /* The same, to one unit, for a number that has to fit a card: "45 s", "45 min", "15 h", "2 d".
-     Under a minute it says seconds, as the caption beside it does: a card reading "1 min" over a
-     caption reading "0 s" contradicted itself. */
-  function shortDuration(seconds) {
-    const s = whole(seconds);
-    if (s < 60) return s + " s";
-    if (s < 3600) return Math.round(s / 60) + " min";
-    if (s < 172800) return Math.round(s / 3600) + " h";
-    return Math.round(s / 86400) + " d";
-  }
 
   /* ─── shared pieces ─── */
   const loading = '<p class="wb-hint sv-loading" role="status">Loading…</p>';
@@ -84,13 +54,6 @@
       '<button type="button" class="btn btn-light btn-sm" data-sv-retry>Try again</button></div>';
     const again = $("[data-sv-retry]", box);
     if (again) again.addEventListener("click", retry);
-  }
-
-  function kpi(icon, label, value, note) {
-    return '<article class="card kpi">' +
-      '<div class="kpi-top"><span class="kpi-ic">' + icon + "</span><b>" + esc(label) + "</b></div>" +
-      '<div class="val num">' + esc(value) + "</div>" +
-      '<div class="kpi-foot"><small>' + esc(note) + "</small></div></article>";
   }
 
   function table(columns, rows) {
@@ -117,206 +80,32 @@
   const get = (view, path) => request(path, { signal: view.signal });
   const quiet = (view, error) => !view.alive || (error && error.name === "AbortError");
 
-  /* ─────────────────────────────────────────── Overview */
-  function overview(session) {
-    const name = session && session.user ? session.user.displayName : "";
+  /* ─────────────────────────────────────────── Cases */
+  function cases() {
+    const pick = (id, label, name, options) => '<label class="sr-only" for="' + id + '">' + label + '</label><select class="wb-field sv-select" id="' + id + '" name="' + name + '">' +
+      options.map(([v, t]) => '<option value="' + v + '">' + t + "</option>").join("") + "</select>";
     return {
-      title: "Welcome back" + (name ? ", " + esc(name) : ""),
-      sub: "Your workspace's cases, as they stand now.",
-      body: () =>
-        '<div class="kpis" id="sv-kpis" aria-busy="true">' + loading + "</div>" +
-        '<div class="panel-row">' +
-          '<section class="card panel" aria-labelledby="sv-findings-h">' +
-            '<div class="panel-head"><h4 id="sv-findings-h">Finding overview</h4>' +
-              '<div class="seg" role="group" aria-label="Filter cases">' +
-                '<button type="button" data-sv-filter="all" aria-pressed="true">All</button>' +
-                '<button type="button" data-sv-filter="open" aria-pressed="false">Open</button>' +
-                '<button type="button" data-sv-filter="close" aria-pressed="false">Closed</button></div></div>' +
-            '<div id="sv-bands">' + loading + "</div>" +
-            '<div class="label-xs sv-gap">Latest indicators</div><div id="sv-latest">' + loading + "</div>" +
-          "</section>" +
-          '<section class="card panel" aria-labelledby="sv-trend-h">' +
-            '<div class="panel-head"><h4 id="sv-trend-h">Cases over 90 days</h4></div>' +
-            '<div id="sv-trend">' + loading + "</div>" +
-          "</section></div>",
+      title: "Cases",
+      sub: "What someone is working on: opened from an alert, the workbench, or another tool.",
+      body: () => '<section class="card panel" aria-label="Cases">' +
+        '<form class="wb-row sv-filters" role="search" id="sv-search"><label class="sr-only" for="sv-q">Search cases</label>' +
+          '<input class="wb-field" id="sv-q" type="search" name="q" maxlength="200" autocomplete="off" placeholder="A title, or part of an indicator">' +
+          pick("sv-status", "Status", "status", [["open", "Open"], ["", "Any status"], ["new", "Awaiting triage"], ["in_progress", "In progress"], ["closed", "Closed"]]) +
+          pick("sv-verdict", "Verdict", "verdict", [["", "Any verdict"]].concat(BANDS.map((b) => [b, b]))) +
+          pick("sv-assignee", "Assignee", "assignee", [["", "Anyone"], ["me", "Assigned to me"], ["none", "Unassigned"]]) + "</form>" +
+        '<div id="sv-cases">' + loading + "</div>" +
+        '<div class="wb-row" id="sv-more-row" hidden><button type="button" class="btn btn-light btn-sm" id="sv-more">Show more</button></div>' +
+        '<p class="wb-hint" id="sv-note" role="status"></p></section>',
       mount(root, ctx) {
         const view = life();
-        let model = null, filter = "all";
-
-        function drawBands() {
-          const box = $("#sv-bands", root);
-          if (!model || model.total("all") === 0) {
-            box.innerHTML = emptyState("No cases yet", toWorkbench);
-            return;
-          }
-          const bands = model.severity(filter).filter((band) => band.n > 0);
-          box.innerHTML = '<div class="label-xs">Severity</div>' +
-            '<div class="sev" data-sv-sev>' + (bands.length
-              ? bands.map((b) => '<span class="' + b.k + '" style="flex:' + b.n + ' 1 0">' + esc(b.text) + "</span>").join("")
-              : '<span class="info" style="flex:1 1 0">None</span>') + "</div>" +
-            '<div class="label-xs sv-gap">State</div><div class="state-row" data-sv-state>' +
-              model.states(filter).map((st) => "<div>" + esc(st.text) + "</div>").join("") + "</div>";
-        }
-
-        function drawTrend(stats) {
-          const days = objects(stats.trend);
-          const weeks = [];
-          for (let end = days.length; end > 0; end -= 7) weeks.unshift(days.slice(Math.max(0, end - 7), end));
-          const opened = weeks.map((w) => w.reduce((n, d) => n + whole(d.opened), 0));
-          const closed = weeks.map((w) => w.reduce((n, d) => n + whole(d.closed), 0));
-          const peak = Math.max(1, ...opened);
-          const ttc = stats.time_to_close || {};
-          const label = (w) => (w[0] && typeof w[0].date === "string" ? w[0].date.slice(5) : "");
-          $("#sv-trend", root).innerHTML = (opened.some(Boolean)
-            ? '<div class="bars sv-bars" role="list" aria-label="Cases opened each week">' + weeks.map((w, i) => {
-                const h = Math.max(2, Math.round((opened[i] / peak) * 100));
-                return '<div class="col" role="listitem" tabindex="0" title="Week of ' + esc(label(w)) + ": " +
-                  opened[i] + " opened, " + closed[i] + ' closed">' +
-                  '<div class="stick" style="height:' + h + "%;--h:" + h + '%"></div>' +
-                  '<span class="x">' + esc(label(w)) + "</span></div>";
-              }).join("") + "</div>"
-            : emptyState("Nothing opened in 90 days", toWorkbench)) +
-            '<p class="wb-hint sv-gap">' + count(opened.reduce((a, b) => a + b, 0), "case") + " opened and " +
-              whole(closed.reduce((a, b) => a + b, 0)) + " closed in 90 days. " +
-              (whole(ttc.cases) ? "Closing takes " + duration(ttc.median_seconds) + " at the median (" +
-                duration(ttc.mean_seconds) + " on average) over " + count(ttc.cases, "case") + "."
-                : "No case has been closed yet, so there is no time to close.") + "</p>";
-        }
-
-        async function load() {
-          try {
-            const [stats, latest] = await Promise.all([get(view, "/api/stats"), get(view, "/api/indicators?limit=6")]);
-            if (!view.alive) return;
-            const s = stats && typeof stats === "object" ? stats : {};
-            const by = s.by_status || {};
-            const ttc = s.time_to_close || {};
-            const closed90 = objects(s.trend).reduce((n, d) => n + whole(d.closed), 0);
-            const kpis = $("#sv-kpis", root);
-            kpis.removeAttribute("aria-busy");
-            kpis.innerHTML =
-              kpi(ctx.icon("i-search"), "Open cases", whole(s.open).toLocaleString(), count(s.unassigned_open, "unassigned", "unassigned")) +
-              kpi(ctx.icon("i-flag"), "Awaiting triage", whole(by.new).toLocaleString(),
-                s.assigned_to_me_open == null ? "new cases" : whole(s.assigned_to_me_open) + " open and assigned to you") +
-              kpi(ctx.icon("i-check-circle"), "Closed, 90 days", closed90.toLocaleString(), count(s.cases, "case") + " in all") +
-              kpi(ctx.icon("i-clock"), "Time to close", whole(ttc.cases) ? shortDuration(ttc.median_seconds) : "n/a",
-                whole(ttc.cases) ? "median over " + count(ttc.cases, "case") : "no case closed yet");
-            model = MODEL.from(s.bands);
-            drawBands();
-            drawTrend(s);
-            const rows = objects(latest);
-            $("#sv-latest", root).innerHTML = rows.length
-              ? table(["Indicator", "Verdict", "Flagged by", "Last seen"], rows.map((r) => "<tr>" +
-                  cell("Indicator", '<span class="mono">' + esc(r.value) + '</span><span class="sv-sub">' + esc(r.type) + "</span>") +
-                  cell("Verdict", badge(r.verdict)) +
-                  cell("Flagged by", esc(list(r.flagged_by).map(text).join(", ") || "none")) +
-                  cell("Last seen", esc(when(r.last_seen)), "mono") + "</tr>"))
-              : emptyState("No indicators yet", toWorkbench);
-          } catch (error) {
-            if (quiet(view, error)) return;
-            failed($("#sv-bands", root), error, load);
-            $("#sv-kpis", root).innerHTML = "";
-            $("#sv-latest", root).innerHTML = "";
-            $("#sv-trend", root).innerHTML = "";
-          }
-        }
-
-        $$("[data-sv-filter]", root).forEach((button) => view.on(button, "click", () => {
-          $$("[data-sv-filter]", root).forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
-          filter = button.dataset.svFilter;
-          drawBands();
-        }));
-        load();
-        return () => view.end();
-      }
-    };
-  }
-
-  /* ─────────────────────────────────────────── Attack surface */
-  function surface() {
-    return {
-      title: "Attack surface",
-      sub: "The hosts and people your pushed alerts name.",
-      body: () =>
-        '<div class="kpis" id="sv-kpis">' + loading + "</div>" +
-        '<section class="card panel sv-gap" aria-labelledby="sv-assets-h">' +
-          '<div class="panel-head"><h4 id="sv-assets-h">Named in alerts</h4></div>' +
-          '<div id="sv-assets">' + loading + "</div></section>",
-      mount(root, ctx) {
-        const view = life();
-        async function load() {
-          try {
-            const body = await get(view, "/api/assets?limit=200");
-            if (!view.alive) return;
-            const assets = objects(body && body.assets);
-            const of = (kind) => assets.filter((a) => a.kind === kind).length;
-            $("#sv-kpis", root).innerHTML =
-              kpi(ctx.icon("i-grid"), "Hosts", of("host"), "named in pushed alerts") +
-              kpi(ctx.icon("i-bot"), "People", of("user"), "accounts named") +
-              kpi(ctx.icon("i-target"), "Other", assets.length - of("host") - of("user"), "addresses, files and the rest") +
-              kpi(ctx.icon("i-flag"), "Alerts", whole(body && body.alerts_considered).toLocaleString(),
-                body && body.truncated ? "the newest 2,000 read" : "pushed to this workspace");
-            $("#sv-assets", root).innerHTML = assets.length
-              ? table(["Name", "Kind", "Highest verdict", "Cases", "Last seen"], assets.map((a) => "<tr>" +
-                  cell("Name", esc(a.name), "mono") + cell("Kind", esc(a.kind)) + cell("Highest verdict", badge(a.verdict)) +
-                  cell("Cases", whole(a.cases) + " (" + whole(a.open_cases) + " open)") +
-                  cell("Last seen", esc(when(a.last_seen)), "mono") + "</tr>"))
-              : emptyState("No pushed alerts yet",
-                  "A SIEM or EDR fills this view by pushing its alerts to <code>POST /api/alerts</code> with an " +
-                  "API token of the <code>ingest</code> scope. Every host and account an alert names is listed here.");
-          } catch (error) {
-            if (!quiet(view, error)) failed($("#sv-assets", root), error, load);
-          }
-        }
-        load();
-        return () => view.end();
-      }
-    };
-  }
-
-  /* ─────────────────────────────────────────── Triage history and queue */
-  function cases(kind) {
-    const queue = kind === "queue";
-    return () => ({
-      title: queue ? "Triage queue" : "Triage history",
-      sub: queue ? "Open cases, worst first." : "Every case in this workspace, newest first.",
-      body: () =>
-        (queue ? '<div class="kpis" id="sv-kpis">' + loading + "</div>" : "") +
-        '<section class="card panel' + (queue ? " sv-gap" : "") + '" aria-labelledby="sv-cases-h">' +
-          '<div class="panel-head"><h4 id="sv-cases-h">' + (queue ? "Open cases" : "Cases") + "</h4></div>" +
-          (queue ? "" :
-            '<form class="wb-row sv-filters" role="search" id="sv-search">' +
-              '<label class="sr-only" for="sv-q">Search cases</label>' +
-              '<input class="wb-field" id="sv-q" type="search" name="q" maxlength="200" autocomplete="off" ' +
-                'placeholder="A title, or part of an indicator">' +
-              '<label class="sr-only" for="sv-status">Status</label>' +
-              '<select class="wb-field sv-select" id="sv-status" name="status">' +
-                '<option value="">Any status</option><option value="open">Open</option>' +
-                '<option value="new">Awaiting triage</option><option value="in_progress">In progress</option>' +
-                '<option value="closed">Closed</option></select>' +
-              '<label class="sr-only" for="sv-verdict">Verdict</label>' +
-              '<select class="wb-field sv-select" id="sv-verdict" name="verdict"><option value="">Any verdict</option>' +
-                BANDS.map((b) => '<option value="' + b + '">' + b + "</option>").join("") + "</select>" +
-              '<label class="sr-only" for="sv-assignee">Assignee</label>' +
-              '<select class="wb-field sv-select" id="sv-assignee" name="assignee"><option value="">Anyone</option>' +
-                '<option value="me">Assigned to me</option><option value="none">Unassigned</option></select>' +
-              '<button type="submit" class="btn btn-dark btn-sm">Search</button></form>') +
-          '<div id="sv-cases">' + loading + "</div>" +
-          '<div class="wb-row" id="sv-more-row" hidden><button type="button" class="btn btn-light btn-sm" id="sv-more">Show more</button></div>' +
-          '<p class="wb-hint" id="sv-note" role="status"></p></section>',
-      mount(root, ctx) {
-        const view = life();
-        const PAGE = queue ? 200 : 25;
-        let offset = 0, rows = [], members = [], myId = 0;
+        const PAGE = 25;
+        let offset = 0, rows = [], members = [], timer = 0;
         const note = (message) => { $("#sv-note", root).textContent = message; };
 
         function query() {
           const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
-          if (queue) params.set("status", "open");
-          const form = $("#sv-search", root);
-          if (form) {
-            for (const [key, value] of new FormData(form).entries()) {
-              if (typeof value === "string" && value.trim()) params.set(key, value.trim());
-            }
+          for (const [key, value] of new FormData($("#sv-search", root)).entries()) {
+            if (typeof value === "string" && value.trim()) params.set(key, value.trim());
           }
           return "/api/cases?" + params.toString();
         }
@@ -357,41 +146,21 @@
         }
 
         function line(row) {
-          const report = "/api/cases/" + encodeURIComponent(text(row.id)) + "/report?fmt=markdown";
           return '<tr data-case="' + esc(row.id) + '">' +
-            cell("Case", esc(row.title || "Untitled triage") + '<span class="sv-sub mono">' + esc(text(row.id).slice(0, 8)) +
-              " · " + esc(row.source) + "</span>", "sv-wide") +
+            cell("Case", esc(row.title || "Untitled triage") + '<span class="sv-sub">' + count(row.indicator_count, "indicator") + " · from " +
+              esc({ detection: "a detection", paste: "the workbench", ui: "the workbench" }[row.source] || row.source) + (whole(row.ticket_count) ? " · " + count(row.ticket_count, "ticket") : "") + "</span>", "sv-wide") +
             cell("Verdict", verdict(row.verdict, row.max_score)) +
-            (queue
-              ? cell("Work it", '<div class="sv-controls">' + controls(row) + "</div>")
-              : cell("Status", esc(statusText(row))) +
-                cell("Assignee", esc(row.assignee ? row.assignee.display_name || row.assignee.username : "nobody"))) +
+            cell("Work it", '<div class="sv-controls">' + controls(row) + "</div>") +
             cell("Opened", esc(when(row.created_at)), "mono") +
-            cell("Report", '<a class="wb-link" href="' + esc(report) + '" target="_blank" rel="noopener">Markdown</a>' +
-              (queue ? "" : inputControls(row))) +
-            "</tr>";
+            cell("Report", '<button type="button" class="btn btn-light btn-sm" data-report="' + esc(row.id) + '">Download</button>' + inputControls(row)) + "</tr>";
         }
 
         function draw() {
-          const box = $("#sv-cases", root);
-          const shown = queue
-            ? rows.slice().sort((a, b) => (RANK[b.verdict] || 0) - (RANK[a.verdict] || 0) || whole(b.max_score) - whole(a.max_score))
-            : rows;
-          box.innerHTML = shown.length
-            ? table(queue ? ["Case", "Verdict", "Work it", "Opened", "Report"] : ["Case", "Verdict", "Status", "Assignee", "Opened", "Report"],
-                shown.map(line))
-            : queue ? emptyState("Nothing waiting", "Every case is closed. New ones arrive from the workbench and from pushed alerts.")
-              : emptyState("No cases match", offset || $("#sv-q", root)?.value ? "Try fewer words, or another filter." : toWorkbench);
-          if (queue && rows.length >= PAGE) note("Showing the " + PAGE + " newest open cases.");
-          if (queue) {
-            const unassigned = rows.filter((r) => !r.assignee).length;
-            const mine = rows.filter((r) => r.assignee && whole(r.assignee.id) === myId).length;
-            $("#sv-kpis", root).innerHTML =
-              kpi(ctx.icon("i-search"), "Open", rows.length, "awaiting triage or in progress") +
-              kpi(ctx.icon("i-flag"), "Critical or high", rows.filter((r) => RANK[r.verdict] >= 3).length, "worth taking first") +
-              kpi(ctx.icon("i-bot"), "Unassigned", unassigned, "nobody has taken them") +
-              kpi(ctx.icon("i-check-circle"), "Yours", mine, "assigned to you");
-          }
+          const filtered = $("#sv-q", root).value.trim() || $("#sv-verdict", root).value || $("#sv-assignee", root).value;
+          $("#sv-cases", root).innerHTML = rows.length ? table(["Case", "Verdict", "Work it", "Opened", "Report"], rows.map(line))
+            : filtered ? emptyState("No cases match", "Try fewer words, or another filter.")
+              : $("#sv-status", root).value === "open" ? emptyState("Nothing open", 'Open a case from an <a class="wb-link" href="#/console/alerts">alert</a>, or triage something in the <a class="wb-link" href="#/console/workbench">workbench</a>.')
+                : emptyState("No cases yet", toWorkbench);
         }
 
         const me = () => (window.IntelPulseData.session && window.IntelPulseData.session.user) || {};
@@ -399,16 +168,12 @@
         async function load(more) {
           if (!more) { offset = 0; rows = []; }
           try {
-            if (queue && !members.length) {
-              members = objects(await get(view, "/api/users")).filter((m) => !m.disabled);
-              const mine = members.find((m) => m.username === me().username);
-              myId = mine ? whole(mine.id) : 0;
-            }
+            if (!members.length) members = objects(await get(view, "/api/users").catch(() => [])).filter((m) => !m.disabled);
             const page = objects(await get(view, query()));
             if (!view.alive) return;
             rows = rows.concat(page);
             offset += page.length;
-            $("#sv-more-row", root).hidden = queue || page.length < PAGE;
+            $("#sv-more-row", root).hidden = page.length < PAGE;
             draw();
           } catch (error) {
             if (!quiet(view, error)) failed($("#sv-cases", root), error, () => load(false));
@@ -451,7 +216,19 @@
             note("That did not work: " + (error.message || "the server did not answer"));
           }
         }
+        async function report(button) {
+          button.disabled = true;
+          try {
+            const text_ = await get(view, "/api/cases/" + encodeURIComponent(button.dataset.report) + "/report?fmt=markdown");
+            const link = document.createElement("a"), url = URL.createObjectURL(new Blob([text_], { type: "text/markdown" }));
+            link.href = url; link.download = "case-" + button.dataset.report.slice(0, 8) + ".md"; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch (error) { if (!quiet(view, error)) note("No report: " + error.message); }
+          if (view.alive) button.disabled = false;
+        }
         view.on(root, "click", (event) => {
+          const wanted = event.target.closest("[data-report]");
+          if (wanted) { report(wanted); return; }
           const drop = event.target.closest("[data-drop-input]");
           if (drop) {
             if (armed(drop, "Press again to delete the input")) {
@@ -481,18 +258,22 @@
           }
         });
         const form = $("#sv-search", root);
-        if (form) view.on(form, "submit", (event) => { event.preventDefault(); load(false); });
+        const given = ctx.query ? ctx.query().get("q") : "";
+        if (given) { $("#sv-q", root).value = given; $("#sv-status", root).value = ""; }
+        view.on(form, "submit", (event) => { event.preventDefault(); load(false); });
+        view.on(form, "change", (event) => { if (event.target.matches("select")) load(false); });
+        view.on($("#sv-q", root), "input", () => { clearTimeout(timer); timer = setTimeout(() => load(false), 250); });
         view.on($("#sv-more", root), "click", () => load(true));
         load(false);
-        return () => view.end();
+        return () => { clearTimeout(timer); view.end(); };
       }
-    });
+    };
   }
 
-  /* ─────────────────────────────────────────── All indicators */
+  /* ─────────────────────────────────────────── Indicators */
   function indicators() {
     return {
-      title: "All indicators",
+      title: "Indicators",
       sub: "Each indicator once, with its latest verdict.",
       body: () =>
         '<section class="card panel" aria-labelledby="sv-ind-h">' +
@@ -655,48 +436,6 @@
     };
   }
 
-  /* ─────────────────────────────────────────── Attack narratives */
-  function narratives() {
-    return {
-      title: "Attack narratives",
-      sub: "Each case's techniques, in the order they run.",
-      body: () => '<div id="sv-stories">' + loading + "</div>",
-      mount(root) {
-        const view = life();
-        async function load() {
-          try {
-            const body = await get(view, "/api/narratives");
-            if (!view.alive) return;
-            const stories = objects(body && body.narratives);
-            $("#sv-stories", root).innerHTML = stories.length
-              ? stories.map((story) => {
-                  const c = story.case || {};
-                  return '<section class="card panel sv-card">' +
-                    '<div class="panel-head"><h4>' + esc(c.title || "Untitled triage") + "</h4>" + badge(c.verdict) + "</div>" +
-                    '<ol class="sv-steps">' + objects(story.steps).map((step) => "<li><b>" + esc(step.tactic) + "</b><ul>" +
-                      objects(step.techniques).map((t) => {
-                        const href = safeUrl(t.url);
-                        const name = esc(t.id) + " " + esc(t.name);
-                        const evidence = objects(t.evidence).map((e) => '<span class="mono">' + esc(e.indicator) + "</span>" +
-                          (list(e.named_by).length ? " (" + esc(list(e.named_by).map(text).join(", ") + ")") : " (inferred from tags)"));
-                        return "<li>" + (href ? '<a class="wb-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + name + "</a>" : name) +
-                          (evidence.length ? ": " + evidence.join(", ") : "") +
-                          (t.from_alert ? ' <span class="sv-sub">named by the pushed alert</span>' : "") + "</li>";
-                      }).join("") + "</ul></li>").join("") + "</ol></section>";
-                }).join("")
-              : '<section class="card panel">' + emptyState("No narrative yet",
-                  "A case tells a story once a provider or a pushed alert names an ATT&amp;CK technique. " + toWorkbench) +
-                "</section>";
-          } catch (error) {
-            if (!quiet(view, error)) failed($("#sv-stories", root), error, load);
-          }
-        }
-        load();
-        return () => view.end();
-      }
-    };
-  }
-
   /* ─────────────────────────────────────────── Intelligence sources */
   function sources(guide) {
     return {
@@ -745,63 +484,18 @@
     };
   }
 
-  /* ─────────────────────────────────────────── SOC tickets */
-  function tickets() {
-    return {
-      title: "SOC tickets",
-      sub: "Tickets raised for your cases, with their evidence.",
-      body: () => '<section class="card panel" aria-labelledby="sv-tk-h">' +
-        '<div class="panel-head"><h4 id="sv-tk-h">Tickets</h4></div><div id="sv-tickets">' + loading + "</div></section>",
-      mount(root) {
-        const view = life();
-        async function load() {
-          try {
-            const rows = objects(await get(view, "/api/tickets?limit=200"));
-            if (!view.alive) return;
-            $("#sv-tickets", root).innerHTML = rows.length
-              ? table(["Ticket", "Case", "Raised by", "When", "Evidence"], rows.map((t) => {
-                  const href = safeUrl(t.url);
-                  const key = esc(t.key) + '<span class="sv-sub">' + (t.sink === "servicenow" ? "ServiceNow" : "Jira") + "</span>";
-                  const c = t.case || {};
-                  const report = t.report || {};
-                  const local = (path) => (typeof path === "string" && /^\/api\/cases\/[^/?#]+\/report\?fmt=(markdown|json)$/.test(path) ? path : null);
-                  const links = [["Markdown", local(report.markdown)], ["JSON", local(report.json)]]
-                    .filter(([, path]) => path)
-                    .map(([label, path]) => '<a class="wb-link" href="' + esc(path) + '" target="_blank" rel="noopener">' + label + "</a>");
-                  return "<tr>" + cell("Ticket", href ? '<a class="wb-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + key + "</a>" : key) +
-                    cell("Case", esc(c.title || "") + " " + badge(c.verdict), "sv-wide") +
-                    cell("Raised by", esc(t.created_by ? t.created_by.display_name || t.created_by.username : "not recorded")) +
-                    cell("When", esc(when(t.created_at)), "mono") + cell("Evidence", links.join(" · ") || "none") + "</tr>";
-                }))
-              : emptyState("No tickets yet",
-                  "Raise one from a case in the workbench once an admin connects Jira or ServiceNow in the workspace settings.");
-          } catch (error) {
-            if (!quiet(view, error)) failed($("#sv-tickets", root), error, load);
-          }
-        }
-        load();
-        return () => view.end();
-      }
-    };
-  }
-
   /* The pieces the workspace panes (console-admin.js) build with, so both files
      escape, fetch, fail and empty the same way. */
   window.IntelPulseServerKit = {
-    esc, safeUrl, badge, when, whole, text, list, objects, count, table, cell, kpi, emptyState, failed,
+    esc, safeUrl, badge, when, whole, text, list, objects, count, table, cell, emptyState, failed,
     loading, life, get, quiet, request
   };
 
   /* name -> (session, helpers) => view. suite.js asks for a view only when signed in. */
   window.IntelPulseServerViews = {
-    dashboard: (session) => overview(session),
-    surface: () => surface(),
-    activity: cases("history"),
-    triage: cases("queue"),
-    "all-findings": () => indicators(),
+    cases: () => cases(),
+    indicators: () => indicators(),
     campaigns: () => campaigns(),
-    narratives: () => narratives(),
-    sources: (session, helpers) => sources(helpers.sourcesGuide),
-    tickets: () => tickets()
+    sources: (session, helpers) => sources(helpers.sourcesGuide)
   };
 })();

@@ -113,6 +113,7 @@ jobs:
           - { file: suite.spec.mjs,  name: "site + console" }
           - { file: mobile.spec.mjs, name: "phone, tablet, assistant" }
           - { file: security.spec.mjs, name: "security: hostile API, storage, CSP" }
+          - { file: siem.spec.mjs, name: "the SIEM, end to end" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

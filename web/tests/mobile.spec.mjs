@@ -179,8 +179,6 @@ for (const [name, width, height] of [
   check("choosing a pane changes the view and puts the rail away",
     (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Campaign graph") &&
     !(await page.$eval("#console-full", (el) => el.classList.contains("drawer"))));
-  check("only the dashboard gets the wave",
-    !(await page.$eval("#console-body h3", (h) => h.textContent)).includes("\u{1F44B}"));
 
   /* Re-picking the view that is already open assigns the same hash, which fires
      no hashchange. If the router is the only thing that closes the drawer, the
@@ -214,9 +212,7 @@ for (const [name, width, height] of [
 /* ──────────────────────────────────────── readable data on a phone */
 {
   const { context, page } = await phone();
-  await page.evaluate(() => { location.hash = "#/console"; });
-  await page.waitForTimeout(900);
-  const bands = await page.$$eval("#console-body [data-sev] span", (els) =>
+  const bands = await page.$$eval("#sev-landing span", (els) =>
     els.map((el) => ({ text: el.textContent.trim(), clipped: el.scrollWidth > el.clientWidth + 1 })));
   check("severity labels are not cut short", bands.length === 5 && bands.every((b) => !b.clipped),
     bands.map((b) => b.text).join(", "));
@@ -225,8 +221,10 @@ for (const [name, width, height] of [
      block per row, so nothing is squeezed and nothing needs scrolling either.
      What actually has to hold is what the original bug was about — the table
      stays inside its card, and no cell is cut off or parked off-screen. */
+  await page.evaluate(() => { location.hash = "#/console/logs"; });
+  await page.waitForSelector("#ls-table .table-wrap");
   const table = await page.evaluate(() => {
-    const wrap = document.querySelector("#console-body .table-wrap");
+    const wrap = document.querySelector("#ls-table .table-wrap");
     const card = wrap.closest(".card");
     const cells = [...wrap.querySelectorAll("td")];
     return {
@@ -238,7 +236,7 @@ for (const [name, width, height] of [
       cells: cells.length
     };
   });
-  check("the findings table stays in its card with nothing cut off",
+  check("a table stays in its card with nothing cut off",
     table.spill <= 0 && table.reachable && table.clipped === 0 && table.offscreen === 0,
     "spill " + table.spill + "px, " + table.cells + " cells, " + table.clipped
       + " clipped, " + table.offscreen + " off-screen");
@@ -295,7 +293,7 @@ for (const [name, width, height] of [
   await page.waitForTimeout(800);
   await page.tap("#c-collapse");
   await page.waitForTimeout(500);
-  small = await measure("#console-side button");
+  small = await measure("#console-side button, #console-side a");
   check("the open console rail clears 44px", small.length === 0, small.slice(0, 3).join(" · "));
   await context.close();
 }
@@ -492,7 +490,7 @@ for (const [name, width, height] of [["desktop", 1440, 900], ["tablet", 768, 102
  */
 for (const [name, width] of [["phone", 390], ["small phone", 360], ["tablet", 768]]) {
   const { page, context } = await phone(width, 844);
-  for (const pane of ["sources", "dashboard", "triage", "activity"]) {
+  for (const pane of ["sources", "dashboard", "cases", "logs", "indicators"]) {
     await page.goto(BASE + "index.html#/console/" + pane, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(500);
     const stranded = await page.evaluate(() => {

@@ -68,6 +68,31 @@ test("a value written into a query finds itself and nothing else", () => {
   });
 });
 
+test("every rule and query can be written as the query that means it", () => {
+  const trees = E.rules.filter((r) => r.where).map((r) => r.where).concat(parity.queries.filter((q) => q[1]).map((q) => q[2]));
+  different(trees.map((t) => [t]), ([tree]) => {
+    const text = E.write(tree);
+    const again = E.compileTest(E.parseQuery(text).where), first = E.compileTest(tree);
+    views.forEach((view) => assert.equal(again(view), first(view), text));
+  });
+});
+
+test("a slash in a pattern is escaped once", () => {
+  [{ f: "x", like: "/healthz*" }, { f: "x", like: "*/a/b?" }, { f: "x", re: "^/a\\/b\\\\/" }].forEach((tree) => {
+    const again = E.compileTest(E.parseQuery(E.write(tree)).where), first = E.compileTest(tree);
+    ["/healthz", "/healthz/x", "\\/healthz", "q/a/bc", "/a/b\\/", "/a/b/"].forEach((x) => assert.equal(again({ x }), first({ x }), E.write(tree) + " on " + x));
+  });
+});
+
+test("a query that matches everything is written as one", () => {
+  const views_ = [{ message: "x" }, { "user.name": "a" }, {}];
+  ["*", "**", "a and *", "not *", "\"\"", "user:**", "user:*** or *"].forEach((text) => {
+    const tree = E.parseQuery(text).where, again = E.parseQuery(E.write(tree)).where;
+    assert.doesNotMatch(E.write(tree), /\/\//, text);
+    views_.forEach((view) => assert.equal(E.compileTest(again)(view), E.compileTest(tree)(view), text));
+  });
+});
+
 test("every rule makes the same alerts of the same logs", () => {
   different(parity.cases, ([timed, alerts]) => {
     const events = timed.map(([at, record]) => { const event = E.parse(record, at); return { t: event.t, view: E.view(event) }; });

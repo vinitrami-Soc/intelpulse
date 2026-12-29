@@ -51,20 +51,27 @@
   }
 
   async function readError(response) {
-    let code = "", detail = response.statusText || ("HTTP " + response.status);
+    let code = "", at, detail = response.statusText || ("HTTP " + response.status);
     try {
       const body = await response.json();
       if (body && typeof body.detail === "string") detail = body.detail;
       if (body && typeof body.error === "string") code = body.error;
+      if (body && Number.isInteger(body.at)) at = body.at;      /* where in a query it went wrong */
     } catch (_) { /* not JSON */ }
-    return new ApiError(response.status, code, detail);
+    return Object.assign(new ApiError(response.status, code, detail), { at: at });
   }
 
-  /* ─── the demo: nothing leaves the browser ─── */
+  /* ─── the demo: nothing leaves the browser. The API is answered in the tab (demo-live.js) ─── */
   const DemoSource = {
     kind: "demo",
     session: null,
-    async request() { throw new ApiError(0, "demo", "the demo has no server"); }
+    async request(path, options) {
+      if (!window.IntelPulseDemo) throw new ApiError(0, "demo", "the demo has no server");
+      const signal = options && options.signal;
+      const answer = await window.IntelPulseDemo.request(path, options);
+      if (signal && signal.aborted) throw new DOMException("the view has gone", "AbortError");
+      return answer;
+    }
   };
 
   /* ─── a server: same origin, the session cookie, the CSRF token on writes ─── */
@@ -78,7 +85,7 @@
       const method = (opts.method || "GET").toUpperCase();
       const headers = { Accept: "application/json" };
       const body = opts.body;
-      if (typeof body === "string") headers["Content-Type"] = "application/json";
+      if (typeof body === "string") headers["Content-Type"] = opts.type || "application/json";
       if (method !== "GET" && this.session && this.session.csrf) headers["X-CSRF-Token"] = this.session.csrf;
       const response = await fetch(path, {
         method, headers, body, signal: opts.signal, credentials: "same-origin", cache: "no-store"

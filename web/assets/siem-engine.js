@@ -601,7 +601,45 @@
   function exact(value) {
     if (/^(?!:)[A-Za-z0-9_.@:\\-]+$/.test(value) && !/^(and|or|not)$/i.test(value)) return value;
     if (value.endsWith("\\")) return "/^" + Array.from(value, (c) => (c === "/" ? "\\/" : c === "\n" ? "\\n" : escaped(c))).join("") + "$/";
-    return "\"" + value.split("\"").join("\\\"") + "\"";
+    return quoted(value);
+  }
+  /* The query language knows one escape inside quotes, \", so that a Windows path is typed as it is. A
+     backslash is therefore never doubled; what ends in one is written as an expression instead. */
+  function quoted(text) { return "\"" + Array.from(text, (c) => (c === "\"" ? "\\\"" : c)).join("") + "\""; }
+
+  /* A tree as the query that means it, so a rule can be read, and opened in the search. */
+  const asRegex = (text) => "/" + text.replace(/\\[^]|\//g, (c) => (c === "/" ? "\\/" : c)) + "/";      // one already escaped stays as it is
+  function likeQuery(field, pattern) {
+    const parts = patternParts(pattern);
+    if (parts.every((p) => p === null)) return field + ":*";
+    const word = parts.map((p) => (p === null ? "*" : p === "" ? "?" : p)).join("");
+    const plain = parts.every((p) => p === null || !/[*?]/.test(p)) && parts.some((p) => p === null || p === "");
+    if (plain && /^[^\s()"|,]+$/.test(word) && word !== "*" && !/^[/<>]/.test(word) && !CIDR.test(word)) return field + ":" + word;
+    let body = parts.map((p) => (p === null ? "[^]*" : p === "" ? "[^]" : escapeRegex(p))).join("");
+    if (parts[0] === null) body = body.slice(4); else body = "^" + body;
+    if (parts[parts.length - 1] === null) body = body.slice(0, -4); else body += "$";
+    return field + ":" + asRegex(body.replace(/\[\^\]/g, "."));
+  }
+  function write(node, inside) {
+    const group = (text) => (inside ? "(" + text + ")" : text);
+    if (node.all) return "";
+    if (node.and) return group(node.and.map((n) => write(n, true)).join(" and "));
+    if (node.or) return group(node.or.map((n) => write(n, true)).join(" or "));
+    if (node.not) return "not " + write(node.not, true);
+    if (has(node, "text")) {
+      const parts = patternParts(node.text);
+      if (parts.length === 3 && parts[0] === null && parts[2] === null && parts[1] && !parts[1].endsWith("\\")) return quoted(parts[1]);
+      if (parts.every((p) => p === null)) return "*";
+      return likeQuery("message", node.text);
+    }
+    if (node.exists) return node.f + ":*";
+    if (node.in) return node.f + ":(" + node.in.map(exact).join(" or ") + ")";
+    if (has(node, "eq")) return node.f + ":" + exact(node.eq);
+    if (has(node, "like")) return likeQuery(node.f, node.like);
+    if (has(node, "re")) return node.f + ":" + asRegex(node.re);
+    if (node.cidr) return node.f + ":" + node.cidr;
+    const op = Object.keys(COMPARE).find((k) => has(node, k));
+    return node.f + { gt: ">", gte: ">=", lt: "<", lte: "<=" }[op] + node[op];
   }
 
   /* ═══════════════════════════════════════════════════ events ═══ */
@@ -1137,9 +1175,13 @@
   }
   const keyOf = (group) => cut(Object.keys(group).sort().map((name) => name + "=" + fold(group[name])).join("\n"), 500);
 
+  /* Accounts every machine has, or that a guesser tries first: not one person (detect.py). */
+  const SHARED = new Set(["root", "admin", "administrator", "system", "guest", "test", "user", "ubuntu", "oracle", "postgres", "pi", "nobody",
+    "anonymous", "anonymous logon", "local service", "network service", "www-data", "daemon", "ec2-user"]);
   function entitiesOf(event) {
     const found = [];
     [["host.name", "host"], ["user.name", "user"], ["user.target.name", "user"], ["source.ip", "ip"], ["destination.ip", "ip"]].forEach(([name, kind]) => {
+      if (kind === "user" && event[name] && (SHARED.has(fold(event[name])) || event[name].endsWith("$"))) return;
       if (event[name] && !found.some((e) => e.kind === kind && e.name === event[name])) found.push({ kind: kind, name: event[name] });
     });
     return found;
@@ -1258,7 +1300,7 @@
   }
 
   return {
-    describe, QueryError, parseQuery, compileTest, simplify, likeTest, fold, literal, exact, oneField, number, checkRegex,
+    describe, QueryError, parseQuery, compileTest, simplify, likeTest, fold, literal, exact, write, aliases: ALIASES, oneField, number, checkRegex,
     parseTime, cleanIp, isPrivate, parse, view, cut,
     RuleSet, Span, groupOf, keyOf, entitiesOf, windows, advance, correlationHit, run,
     rules: content.rules, attack: content.attack, formats: content.formats

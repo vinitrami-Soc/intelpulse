@@ -58,6 +58,13 @@
   --sev-critical-bg: rgba(179, 18, 47, .10); --sev-high-bg: rgba(179, 64, 10, .10);
   --sev-medium-bg: rgba(122, 101, 0, .10); --sev-low-bg: rgba(11, 110, 168, .10);
   --sev-info-bg: rgba(86, 96, 114, .09); --sev-ok-bg: rgba(7, 112, 75, .10);
+  /* a level as a small mark in a chart. Checked for every pair: OKLab 13 or more apart with
+     red-green blindness, 19 without; the lightest is under 3:1 on paper, so a chart always has its
+     legend, its tooltip and its table. */
+  --lv-critical: #1c1c1c; --lv-high: #fe5729; --lv-medium: #6b7584; --lv-low: #74b1e2; --lv-rest: #d5dbe4;
+  /* techniques seen, least to most: the evidence ramp's hue over whole cells */
+  --cov-1: #dcecf8; --cov-2: #a9cfed; --cov-3: #1a7fbe; --cov-4: #00669e; --cov-5: #004e7c; --cov-ink: #ffffff; --cov-ink-5: #ffffff;
+  --accent-on: #ffffff; --scrim: rgba(12, 18, 28, .42);
   /* The campaign graph's four node kinds: the validated categorical set from the
      standalone graph (closest pair 0.129 in OKLab, against a 0.12 floor). One
      set for both themes: they are fills under a white glint, never text. */
@@ -104,6 +111,9 @@
   --sev-critical-bg: rgba(255, 128, 149, .14); --sev-high-bg: rgba(255, 158, 94, .14);
   --sev-medium-bg: rgba(227, 206, 99, .14); --sev-low-bg: rgba(111, 176, 227, .14);
   --sev-info-bg: rgba(154, 166, 184, .12); --sev-ok-bg: rgba(95, 224, 168, .14);
+  --lv-critical: #f3f5f8; --lv-high: #fe5729; --lv-medium: #6b7584; --lv-low: #6fb0e3; --lv-rest: #2f3641;
+  --cov-1: #14293a; --cov-2: #143f5c; --cov-3: #00669e; --cov-4: #1a7fbe; --cov-5: #9acbf3; --cov-ink: #ffffff; --cov-ink-5: #0d0f12;
+  --scrim: rgba(4, 7, 12, .6);
 
   color-scheme: dark;
 }
@@ -327,11 +337,10 @@ button { font-family: inherit; cursor: pointer; }
   #console-side .side-close { display: grid; position: absolute; top: 14px; right: 12px; z-index: 1; }
   #console-side .side-logo { padding-right: 56px; }
   .drawer-scrim {
-    position: fixed; inset: 0; z-index: 140; background: rgba(12, 18, 28, .42);
+    position: fixed; inset: 0; z-index: 140; background: var(--scrim);
     opacity: 0; pointer-events: none; transition: opacity var(--t) var(--ease);
   }
   .drawer-scrim.on { opacity: 1; pointer-events: auto; }
-  .page-console .console { border-radius: var(--r-lg); }
   .console-main { padding: 14px; }
 }
 
@@ -782,31 +791,6 @@ button { font-family: inherit; cursor: pointer; }
 .to-top:hover { transform: translateY(-3px); }
 .to-top svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 
-/* full console page */
-.page-console { padding-top: 92px; padding-bottom: 30px; }
-.page-console .console { border-radius: var(--r-xl); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shade); min-height: 640px; }
-/* The rail stays with you on a long view. The workbench runs to several
-   screens, and a rail that scrolled away left an empty column beside it.
-   overflow: clip rather than hidden: hidden makes the shell a scroll container,
-   which a sticky child sticks inside and so never visibly moves. The divider
-   moves to the body so it still runs the full height once the rail stops
-   stretching. Below 900px the rail is a drawer and none of this applies. */
-@media (min-width: 901px) {
-  .page-console .console { overflow: clip; }
-  /* It sticks 16px from the top, which is where it belongs once the site
-     nav has slid away on the way down. It used to stick at 84px to clear the
-     nav, so on every scroll down it floated with an empty band above the logo.
-     While the nav is back on screen (scrolling up), the stuck rail steps down
-     under it with a transform, so the two never overlap. */
-  .page-console #console-side {
-    position: sticky; top: 16px; align-self: start; border-right: 0;
-    max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain;
-    transition: transform var(--t) var(--ease);
-  }
-  .rail-under-nav .page-console #console-side { transform: translateY(68px); max-height: calc(100vh - 100px); }
-  .page-console #console-body { border-left: 1px solid var(--line); }
-}
-
 /* ═════════════════════════════════════════════ touch: 44px, everywhere
    A finger is not a cursor. Every control the page offers has to clear the
    44px target on a coarse pointer, including the ones that look like text. */
@@ -1004,7 +988,7 @@ button { font-family: inherit; cursor: pointer; }
 .wb-input[aria-invalid="true"] { border-color: var(--sev-critical); }
 .wb-field { flex: 1 1 200px; }
 .wb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.wb-actions { margin-top: 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.wb-actions { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .wb .btn kbd { font: 600 10px var(--mono); opacity: .7; margin-left: 6px; }
 .wb-file { position: relative; cursor: pointer; }
 .wb-file:focus-within { outline: 2px solid var(--flame); outline-offset: 2px; }
@@ -1309,7 +1293,7 @@ a.wb-chip:hover { transform: translateY(-1px); }
   color: var(--ink); background: var(--paper); border: 1px solid var(--line-2);
   border-radius: var(--r-lg); box-shadow: var(--shade-lg);
 }
-.wb-dialog::backdrop { background: rgba(12, 18, 28, .46); }
+.wb-dialog::backdrop { background: var(--scrim); }
 .wb-dialog-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .wb-dialog-head h4 { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 

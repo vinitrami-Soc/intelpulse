@@ -80,7 +80,9 @@
         '<section class="card panel sv-gap" aria-labelledby="st-ret-h"><div class="panel-head"><h4 id="st-ret-h">Retention</h4></div>' +
           '<form id="st-retention" class="wb-row">' +
             field("st-days", "Days a case's input is kept", 'type="number" name="retention_days" min="1" max="365" required inputmode="numeric"',
-              "1 to 365. The sweep that applies it arrives with the next release; the verdict and indicators stay.") +
+              "1 to 365. The verdict and the indicators stay.") +
+            field("st-events", "Days a log event is kept", 'type="number" name="event_retention_days" min="1" max="365" required inputmode="numeric"',
+              "1 to 365. Alerts stay after their events have gone.") +
             '<button type="submit" class="btn btn-dark btn-sm">Save</button></form>' + statusLine("st-ret-status") + "</section>" +
         '<section class="card panel sv-gap" aria-labelledby="st-lists-h"><div class="panel-head"><h4 id="st-lists-h">Allow and block lists</h4></div>' +
           '<p class="wb-hint">An entry overrides every source: allowed reads informational, blocked reads critical.</p>' +
@@ -173,6 +175,7 @@
             drawKeys();
             drawTrackers();
             $("#st-days", root).value = whole(current.retention_days) || 30;
+            $("#st-events", root).value = whole(current.event_retention_days) || 30;
           } catch (error) {
             if (!quiet(view, error)) failed($("#st-providers", root), error, load);
           }
@@ -232,7 +235,8 @@
             act(view, $("#st-tk-status", root), submit, () => patch({ tickets: { [sink]: body } }),
               (answer) => { load(); return changedText(answer); });
           } else if (form.id === "st-retention") {
-            act(view, $("#st-ret-status", root), submit, () => patch({ retention_days: whole(form.elements.retention_days.value) }),
+            act(view, $("#st-ret-status", root), submit, () => patch({ retention_days: whole(form.elements.retention_days.value),
+              event_retention_days: whole(form.elements.event_retention_days.value) }),
               (answer) => changedText(answer));
           } else if (form.id === "st-list-add") {
             const values = fields(form);
@@ -716,6 +720,8 @@
                 "For the whole server. 0 stops sign-up for today without closing it.") +
               field("sv-srv-budget", "Triages and pushed alerts a day, for each workspace", 'type="number" name="triage_daily_budget" min="1" max="1000000" inputmode="numeric" required',
                 "Counted over 24 hours, so one workspace cannot spend the providers' quota for all of them.") +
+              field("sv-srv-events", "Log events a day, for each workspace", 'type="number" name="event_daily_budget" min="1" max="1000000000" inputmode="numeric" required',
+                "Counted from midnight UTC. A sender past it is told to wait.") +
               '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Save</button></div></form>' +
             statusLine("sv-srv-status") +
             '<p class="wb-hint">Each address may sign up three times a day. A new workspace sees only its own cases, ' +
@@ -728,6 +734,7 @@
           $("#sv-srv-signup", root).checked = Boolean(s.signup);
           $("#sv-srv-cap", root).value = whole(s.signup_daily_cap);
           $("#sv-srv-budget", root).value = whole(s.triage_daily_budget);
+          $("#sv-srv-events", root).value = whole(s.event_daily_budget);
           $("#sv-srv-now", root).textContent = (s.signup ? "Sign-up is open. " : "Sign-up is closed. ") +
             whole(s.signups_today) + " new workspace(s) in the last 24 hours; " + whole(s.workspaces) + " workspace(s) and " +
             whole(s.users) + " account(s) on this server.";
@@ -745,7 +752,7 @@
           const form = event.target;
           act(view, $("#sv-srv-status", root), $("button[type=submit]", form), () => send(view, "/api/server", "PATCH", {
             signup: $("#sv-srv-signup", root).checked, signup_daily_cap: whole($("#sv-srv-cap", root).value),
-            triage_daily_budget: whole($("#sv-srv-budget", root).value)
+            triage_daily_budget: whole($("#sv-srv-budget", root).value), event_daily_budget: whole($("#sv-srv-events", root).value)
           }), (answer) => { show(answer || {}); return answer && list(answer.changed).length ? "Saved." : "Nothing changed."; });
         });
         load();

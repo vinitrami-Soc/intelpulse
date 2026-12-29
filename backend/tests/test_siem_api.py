@@ -274,7 +274,7 @@ async def test_an_analyst_works_alerts_but_does_not_change_rules_or_delete_event
 async def test_risk_is_shown_with_its_arithmetic(owner):
     await send(owner, ATTACK)
     entities = (await owner.get("/api/entities")).json()
-    assert entities[0]["risk"] >= 90 and {e["name"] for e in entities} == {"203.0.113.10", "web-01", "root"}
+    assert entities[0]["risk"] >= 90 and {e["name"] for e in entities} == {"203.0.113.10", "web-01"}      # root is nobody in particular
     one = (await owner.get("/api/entity", params={"kind": "ip", "name": "203.0.113.10"})).json()
     assert [p["level"] for p in one["risk"]["parts"]] == ["critical", "high", "medium"]
     assert one["events"] == 13 and one["facets"]["host.name"] == [["web-01", 13]]

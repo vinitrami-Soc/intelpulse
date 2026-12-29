@@ -131,6 +131,7 @@
     document.documentElement.setAttribute("data-theme", mode);
     $("#theme-icon").innerHTML = '<use href="#' + (mode === "dark" ? "i-sun" : "i-moon") + '"/>';
     $("#theme-btn").setAttribute("aria-label", mode === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    $("#c-theme").innerHTML = icon(mode === "dark" ? "i-sun" : "i-moon") + "<span>" + (mode === "dark" ? "Light theme" : "Dark theme") + "</span>";
     syncChrome();
     store.set("theme", mode);
   }
@@ -141,7 +142,7 @@
     toast(next === "dark" ? "Dark theme on" : "Light theme on");
     if (reduce || typeof document.startViewTransition !== "function") { swap(); return; }
     /* Wipe the new theme in as a circle growing out of the button itself. */
-    const box = event.currentTarget.getBoundingClientRect();
+    const box = (routeIsConsole() ? $("#c-theme") : event.currentTarget).getBoundingClientRect();
     const x = box.left + box.width / 2, y = box.top + box.height / 2;
     const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     document.startViewTransition(swap).ready.then(() => {
@@ -249,48 +250,9 @@
   }
 
   /* ───────────────────────────────────────────── console rendering */
-  function sideNav(host, prefix) {
-    host.innerHTML = NAV.map((entry, i) => {
-      if (entry.item) {
-        const it = entry.item;
-        return '<button class="nav-item" data-pane="' + it.id + '" id="' + prefix + "-" + it.id + '">' +
-          icon(it.icon) + "<span>" + it.label + "</span>" +
-          (it.badge ? '<span class="badge-n' + (it.blue ? " blue" : "") + '">' + it.badge + "</span>" : "") +
-          "</button>";
-      }
-      return '<button class="nav-group" aria-expanded="' + entry.open + '" data-group="' + i + '">' +
-          icon(entry.icon, "i") + "<span>" + entry.group + "</span>" + icon("i-chev", "chev") +
-        "</button>" +
-        '<div class="sub" data-sub="' + i + '" style="height:' + (entry.open ? "auto" : "0") + '">' +
-          entry.items.map((it) => '<button class="nav-item" data-pane="' + it.id + '">' +
-            "<span>" + it.label + "</span></button>").join("") +
-        "</div>";
-    }).join("");
-
-    $$("[data-group]", host).forEach((btn) => btn.addEventListener("click", () => {
-      const sub = $('[data-sub="' + btn.dataset.group + '"]', host);
-      const open = btn.getAttribute("aria-expanded") === "true";
-      btn.setAttribute("aria-expanded", String(!open));
-      if (open) {
-        sub.style.height = sub.scrollHeight + "px";
-        requestAnimationFrame(() => { sub.style.height = "0"; });
-      } else {
-        sub.style.height = sub.scrollHeight + "px";
-        sub.addEventListener("transitionend", function done() {
-          sub.style.height = "auto";
-          sub.removeEventListener("transitionend", done);
-        });
-      }
-    }));
-    $$(".nav-item", host).forEach((item) => item.addEventListener("click", () => {
-      $$(".nav-item", host).forEach((n) => n.removeAttribute("aria-current"));
-      item.setAttribute("aria-current", "true");
-      const pane = item.dataset.pane;
-      go("#/console/" + pane);   // the router renders it, marks it current and closes this drawer
-      toast(($("span", item)?.textContent || item.textContent).trim() + " opened");
-    }));
-    const first = $(".nav-item", host);
-    if (first) first.setAttribute("aria-current", "true");
+  function sideNav(host) {
+    host.innerHTML = NAV.map((entry) => (entry.item ? [entry.item] : entry.items)).flat().map((it, i) =>
+      '<span class="nav-item"' + (i === 1 ? ' aria-current="true"' : "") + ">" + icon(it.icon || "i-grid") + "<span>" + it.label + "</span></span>").join("");
   }
 
   /* Every list here renders from a bundled dataset today, which is exactly why
@@ -439,148 +401,104 @@
       "someone reads the ticket six months later.</p></section>";
   }
 
-  /* Every pane below is a view this console renders from the loaded dataset.
-     Nothing here is a label over an empty room. */
-  /* A pane from console-panes.js carries mount(), which wires it and returns an
-     unmount. If that script failed to load, say so in the pane rather than
-     rendering a blank one. */
+  /* A pane from console-panes.js carries mount(), which wires it and returns an unmount. If that
+     script failed to load, say so in the pane rather than rendering a blank one. */
   function interactivePane(name) {
     const pane = window.IntelPulsePanes && window.IntelPulsePanes[name];
-    if (!pane || !window.IntelPulseEngine) {
-      return { title: name === "graph" ? "Campaign graph" : "Analyst workbench",
-        sub: "This view did not load.",
-        body: emptyState("The workbench scripts did not load",
-          "Reload the page. If it keeps happening, the browser is blocking a script this view needs.") };
-    }
-    return { title: pane.title, sub: pane.sub, body: pane.body(), mount: pane.mount };
+    if (!pane || !window.IntelPulseEngine) return missing();
+    return { title: pane.title, sub: pane.sub, body: pane.body, mount: pane.mount };
   }
+  const missing = () => ({ title: "This pane did not load", sub: "", body: () => emptyState("A script this pane needs did not load",
+    "Reload the page. If it keeps happening, the browser is blocking it.") });
 
-  /* Signed in to a server, a view reads the workspace's own data
-     (console-server.js). The demo, and a server whose views did not load, keep
-     the sample. Its body() is a function: it is painted once the frame exists. */
-  function serverView(name, sample) {
-    return () => {
-      const views = window.IntelPulseServerViews;
-      const make = signedIn() && views && Object.prototype.hasOwnProperty.call(views, name) ? views[name] : null;
-      if (!make) return sample();
-      const view = make(DATA_SOURCE.session, { sourcesGuide: sourcesMarkup });
-      return { title: view.title, sub: view.sub, body: view.body(), mount: view.mount };
-    };
-  }
-
-  /* A pane only a server has. In the demo its URL opens the overview instead
-     (paneFromHash), so this fallback is never what a reader sees. */
+  /* Every pane, by its name in the address. The SIEM's (siem-panes.js) and the cases and indicators
+     (console-server.js) are written once, for the API, whoever answers it. A Map, not an object
+     literal: the key comes from the URL, and a Map has no prototype for "#/console/constructor" or
+     "__proto__" to reach. */
+  const SHELL = window.IntelPulseShell;
+  const own = (table, name) => (table && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : null);
+  const siemPane = (name) => () => { const make = own(window.IntelPulseSiemPanes, name); return make ? make() : missing(); };
+  const apiView = (name, instead) => () => {
+    const make = own(window.IntelPulseServerViews, name);
+    return (make && (signedIn() || !instead)) ? make(DATA_SOURCE.session, { sourcesGuide: sourcesMarkup }) : instead ? instead() : missing();
+  };
   const SERVER_ONLY = new Set(["settings", "team", "tokens", "audit", "profile", "server"]);
-  function serverOnly(name) { return serverView(name, () => PANES.get("dashboard")()); }
+  const PANES = new Map([
+    ...["dashboard", "alerts", "search", "detections", "entities", "logs"].map((name) => [name, siemPane(name)]),
+    ["cases", apiView("cases")], ["indicators", apiView("indicators")],
+    ["campaigns", apiView("campaigns", () => interactivePane("graph"))],
+    ["workbench", () => interactivePane("workbench")],
+    ["sources", apiView("sources", () => ({ title: "Intelligence sources", sub: "The weight and the authority behind every verdict.", body: sourcesMarkup, wire: true }))],
+    ...Array.from(SERVER_ONLY, (name) => [name, apiView(name)])
+  ]);
 
-  /* A Map, not an object literal: the key comes from the URL, and a Map has no
-     prototype for "#/console/constructor" or "__proto__" to reach. */
-  const PANES = new Map(Object.entries({
-    dashboard: serverView("dashboard", () => ({ title: "Welcome back, analyst", sub: "Remediation efficacy and the attack surface, as of this morning.", body: kpiCards() + panelsMarkup(false) })),
-    surface:   serverView("surface", () => ({ title: "Attack surface", sub: "What is reachable, and how much of it is scored.", body: panelsMarkup(false) })),
-    activity:  serverView("activity", () => ({ title: "Triage history", sub: "Every triage this workspace has run, newest first.", body: panelsMarkup(true) })),
-    triage:    serverView("triage", () => ({ title: "Triage queue", sub: "What needs an analyst next, sorted by composite score.", body: kpiCards() + panelsMarkup(true) })),
-    "all-findings": serverView("all-findings", () => ({ title: "All indicators", sub: "Every indicator across every open case.", body: panelsMarkup(false) })),
-    campaigns: serverView("campaigns", () => interactivePane("graph")),
-    workbench: () => interactivePane("workbench"),
-    narratives:serverView("narratives", () => ({ title: "Attack narratives", sub: "The story each campaign tells, in order.", body: kpiCards() })),
-    sources:   serverView("sources", () => ({ title: "Intelligence sources", sub: "The weight and the authority behind every verdict.", body: sourcesMarkup() })),
-    tickets:   serverView("tickets", () => ({ title: "SOC tickets", sub: "Generated tickets and the evidence exported with them.", body: kpiCards() })),
-    /* the workspace's own panes (console-admin.js): a server's only */
-    settings:  serverOnly("settings"),
-    team:      serverOnly("team"),
-    tokens:    serverOnly("tokens"),
-    audit:     serverOnly("audit"),
-    profile:   serverOnly("profile"),
-    server:    serverOnly("server")
-  }));
-
-  /* Grey bars standing in for the panels that are about to land. The console
-     renders from bundled data, so on a fast machine this is one frame and
-     nobody sees it — on a slow phone it is the difference between a blank
-     panel and a page that is visibly doing something. */
-  function skeleton() {
-    return '<div class="skeleton" aria-hidden="true">' +
-      '<div class="sk-row"><span class="sk sk-kpi"></span><span class="sk sk-kpi"></span>' +
-      '<span class="sk sk-kpi"></span><span class="sk sk-kpi"></span></div>' +
-      '<span class="sk sk-panel"></span><span class="sk sk-panel sk-short"></span></div>';
-  }
-
-  /* Interactive panes hold listeners, timers and in-flight requests. Whatever
-     is open is unmounted before anything else is painted over it. */
-  let unmountPane = null;
+  /* Interactive panes hold listeners, timers and in-flight requests. Whatever is open is unmounted
+     before anything else is painted over it. */
+  let mounted = null;
   function leavePane() {
-    if (!unmountPane) return;
-    const done = unmountPane;
-    unmountPane = null;
+    if (!mounted) return;
+    const done = mounted.leave;
+    mounted = null;
     try { done(); } catch (error) { console.error(error); }
   }
 
   function renderConsole(pane) {
     leavePane();
-    const build = PANES.get(pane);
-    const spec = (typeof build === "function" ? build : PANES.get("dashboard"))();
+    const spec = (PANES.get(pane) || PANES.get("dashboard"))();
+    const say = (part) => (typeof part === "function" ? part() : part || "");
     const host = $("#console-body");
-    host.innerHTML =
-      '<header class="console-head route">' +
-        "<div><h3>" + spec.title + (pane === "dashboard" ? ' <span aria-hidden="true">👋</span>' : "") +
-          "</h3><p>" + spec.sub + "</p></div>" +
-        /* Gone from here: a notification bell with nothing behind it, an avatar
-           for an account that does not exist, and a "Testing status: Active"
-           pill that reported on nothing. What is left either works or states a
-           fact about the data. */
-        '<div class="head-right">' +
-          '<button class="round-btn" id="c-search" aria-label="Ask the assistant">' + icon("i-search") + "</button>" +
-          (pane === "workbench" ? "" :
-            '<a class="btn btn-dark btn-sm" href="#/console/workbench">Live triage' + icon("i-arrow") + "</a>") +
-          (signedIn()
-            ? '<span class="status-pill">Live <span class="on" id="c-workspace"></span></span>'
-            : '<span class="status-pill">Sample data <span class="on">synthetic</span></span>') +
-          (signedIn()
-            ? '<span class="status-pill account-who" id="c-who"></span>' +
-              '<button class="btn btn-light btn-sm" id="c-signout" type="button">Sign out</button>'
-            : serverMode() ? "" : '<a class="btn btn-light btn-sm" id="c-signin" href="#/signin">Sign in</a>') +
-          '<button class="round-btn" id="c-collapse" aria-label="Collapse sidebar">' + icon("i-sidebar") + "</button>" +
-        "</div>" +
-      "</header>" + '<div class="route" id="console-panels">' + skeleton() + "</div>";
-    if (signedIn()) {
-      /* names a person typed: set as text, never as markup */
-      const session = DATA_SOURCE.session;
-      $("#c-who").textContent = session.user.displayName + " · " + (session.user.owner ? "owner" : session.user.role);
-      const ws = $("#c-workspace");
-      if (ws) ws.textContent = session.workspace ? session.workspace.name : "";
-      $("#c-signout").addEventListener("click", signOut);
-    }
-
-    /* Paint the header and the skeleton first, then swap the panels in on the
-       next frame. Charts measure their container, so they need a layout to
-       exist before they draw — this gives them one, and gives the reader
-       something other than a blank column while it happens. */
-    const fill = () => {
-      const panels = $("#console-panels");
-      if (!panels || panels.dataset.pane === pane) return;
-      panels.dataset.pane = pane;
-      panels.innerHTML = spec.body;
-      wirePanels(host);
-      if (spec.mount) {
-        leavePane();
-        unmountPane = spec.mount(panels, { toast, go, icon }) || null;
-      }
-    };
-    if (reduce) fill();
-    else requestAnimationFrame(fill);
-    // It used to toast "Search is a demo control". It opens the assistant now,
-    // which is the thing on this page that actually answers a question.
-    $("#c-search").addEventListener("click", () => window.IntelPulseAssistant?.open(true));
-    $("#c-collapse").addEventListener("click", () => {
-      /* Wide enough for two columns: collapse the rail to icons. Narrow: the
-         rail is a drawer, so the same button opens it. */
-      if (narrow.matches) { openDrawer(true); return; }
-      $("#console-full").classList.toggle("compact");
-      toast($("#console-full").classList.contains("compact") ? "Sidebar collapsed" : "Sidebar expanded");
-    });
-    $("#c-collapse").setAttribute("aria-label", narrow.matches ? "Open the menu" : "Collapse sidebar");
+    host.innerHTML = '<header class="console-head"><div><h3>' + say(spec.title) + "</h3><p>" + say(spec.sub) + "</p></div>" +
+      '<div class="head-right">' + say(spec.actions) + "</div></header>" + '<div id="console-panels" data-pane="' + pane + '">' + say(spec.body) + "</div>";
+    const panels = $("#console-panels");
+    if (spec.wire) wirePanels(panels);
+    const tools = { toast, go, icon, parts: () => hashParts().slice(2).map(readPart), pane: () => pane, again: () => renderConsole(pane) };
+    const made = spec.mount ? spec.mount(panels, SHELL ? SHELL.context(tools) : tools) : null;
+    mounted = typeof made === "function" ? { pane: pane, leave: made } : made ? Object.assign({ pane: pane }, made) : null;
   }
+  const readPart = (part) => { try { return decodeURIComponent(part); } catch (_) { return part; } };
+
+  /* Who is signed in, in the rail's foot. Names a person typed are set as text, never as markup. */
+  let railFor = null;
+  function syncRail() {
+    const session = DATA_SOURCE && DATA_SOURCE.session, user = signedIn() ? session.user : null;
+    const key = user ? [user.username, user.role, user.owner, user.displayName].join() : "none";
+    if (railFor === key) return;
+    railFor = key;
+    if (SHELL) SHELL.nav($("#side-nav-full"), user ? session : null);
+    const who = $("#side-who");
+    who.textContent = "";
+    if (user) {
+      const name = document.createElement("b"), where = document.createElement("small");
+      name.id = "c-who"; name.textContent = user.displayName + " · " + (user.owner ? "owner" : user.role);
+      where.id = "c-workspace"; where.textContent = session.workspace ? session.workspace.name : "";
+      who.append(name, where);
+    } else if (!serverMode()) {
+      const name = document.createElement("b"), note = document.createElement("small");
+      name.textContent = window.IntelPulseDemo ? window.IntelPulseDemo.company.name : "Demo";
+      note.textContent = "A made-up company. All synthetic.";
+      who.append(name, note);
+    }
+    $("#c-signout").hidden = !user;
+    $("#c-signin").hidden = Boolean(user) || serverMode();
+  }
+  /* Picking the pane that is open fires no hashchange. It draws it again, and puts the drawer away. */
+  $("#side-nav-full").addEventListener("click", (event) => {
+    const item = event.target.closest("a");
+    if (!item || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (item.getAttribute("href") === location.hash) { event.preventDefault(); renderConsole(item.dataset.pane); scrollTo({ top: 0 }); }
+    openDrawer(false);
+  });
+  $("#c-signout").addEventListener("click", () => signOut());
+  $("#c-theme").addEventListener("click", () => $("#theme-btn").click());
+  $("#c-ask").addEventListener("click", () => { openDrawer(false); window.IntelPulseAssistant?.open(true); });
+  $("#c-collapse").addEventListener("click", () => {
+    /* Wide enough for two columns: collapse the rail to icons. Narrow: the rail is a drawer. */
+    if (narrow.matches) { openDrawer(true); return; }
+    const compact = $("#console-full").classList.toggle("compact");
+    store.set("rail", compact);
+    $("#c-collapse").setAttribute("aria-label", compact ? "Expand sidebar" : "Collapse sidebar");
+  });
+  if (store.get("rail", false) === true) $("#console-full").classList.add("compact");
 
   function renderPreview() {
     const host = $("#console-preview");
@@ -623,8 +541,7 @@
   /* Going back to two columns must not leave a drawer stranded open. */
   narrow.addEventListener("change", (event) => {
     if (!event.matches) { openDrawer(false); openMenu(false); }
-    const collapse = $("#c-collapse");
-    if (collapse) collapse.setAttribute("aria-label", event.matches ? "Open the menu" : "Collapse sidebar");
+    $("#c-collapse").setAttribute("aria-label", event.matches ? "Open the menu" : "Collapse sidebar");
   });
 
   addEventListener("keydown", (event) => {
@@ -635,7 +552,7 @@
 
   /* #/console/sources rather than #/console: which view is open is state, and
      state that cannot be linked to cannot be shared, bookmarked or reloaded. */
-  function hashParts() { return location.hash.replace(/^#\/?/, "").split("/"); }
+  function hashParts() { return location.hash.replace(/^#\/?/, "").split("?")[0].split("/"); }
   /* Which of the two pages the URL names. Deliberately free of PANES: the theme
      runs this during boot, before that table has been initialised. */
   function routeIsConsole() { return hashParts()[0] === "console"; }
@@ -644,7 +561,7 @@
     if (!routeIsConsole()) return null;
     /* Known panes only: "#/console/__proto__" is a URL anyone can type, and it
        falls back to the dashboard rather than reaching anything else. */
-    const name = hashParts()[1];
+    const asked = hashParts()[1], name = own(SHELL && SHELL.MOVED, asked) || asked;    /* an address of 2.x still works */
     if (SERVER_ONLY.has(name) && !signedIn()) return "dashboard";
     return PANES.has(name) ? name : "dashboard";
   }
@@ -689,40 +606,6 @@
     const token = routeIsConsole() ? "--ground" : "--sky-top";
     const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
     if (value) meta.content = value;
-  }
-
-  /* The workspace's own panes in the sidebar: only while someone is signed in,
-     and only the ones their role opens (an analyst gets Audit and Profile).
-     Drawn again whenever who is signed in, or their role, changes. */
-  const WORKSPACE_ICONS = { settings: "i-key", team: "i-bot", tokens: "i-lock", audit: "i-shield", profile: "i-check-circle",
-    server: "i-layers" };
-  let workspaceNavFor = null;
-  function syncWorkspaceNav() {
-    const host = $("#side-nav-full");
-    if (!host) return;
-    const user = signedIn() ? DATA_SOURCE.session.user : null;
-    const key = user ? user.username + ":" + user.role + ":" + (user.owner ? "owner" : "") : "";
-    const drawn = $("#nav-workspace", host);
-    if (key === workspaceNavFor && (!user || drawn)) return;
-    workspaceNavFor = key;
-    if (drawn) drawn.parentNode.removeChild(drawn);
-    if (!user) return;
-    const panes = (window.IntelPulseWorkspacePanes || []).filter((pane) =>
-      (!pane.admin || user.role === "admin") && (!pane.owner || user.owner));
-    if (!panes.length) return;
-    const group = document.createElement("div");
-    group.id = "nav-workspace";
-    group.className = "nav-workspace";
-    group.setAttribute("role", "group");
-    group.setAttribute("aria-labelledby", "nav-workspace-label");
-    group.innerHTML = '<p class="label-xs nav-workspace-label" id="nav-workspace-label">Workspace</p>' +
-      panes.map((pane) => '<button class="nav-item" data-pane="' + pane.id + '">' +
-        icon(WORKSPACE_ICONS[pane.id] || "i-grid") + "<span>" + pane.label + "</span></button>").join("");
-    host.appendChild(group);
-    $$(".nav-item", group).forEach((item) => item.addEventListener("click", () => {
-      go("#/console/" + item.dataset.pane);
-      toast(item.textContent.trim() + " opened");
-    }));
   }
 
   let shownRoute = null;
@@ -793,6 +676,7 @@
     shownRoute = name;
 
     if (!toConsole) leavePane();
+    document.documentElement.classList.toggle("in-console", toConsole);
     $("#page-home").hidden = toConsole;
     $("#page-console").hidden = !toConsole;
     const label = toConsole ? "Back to site" : "Open console";
@@ -801,16 +685,12 @@
       cta.innerHTML = label + '<svg><use href="#i-arrow"/></svg>';
     });
     if (toConsole) {
-      syncWorkspaceNav();
-      $$(".nav-item", $("#side-nav-full")).forEach((item) => {
-        if (item.dataset.pane === pane) item.setAttribute("aria-current", "true");
-        else item.removeAttribute("aria-current");
-      });
-      renderConsole(pane);
-      if (arrived) {
-        $("#page-console").classList.remove("route"); void $("#page-console").offsetWidth;
-        $("#page-console").classList.add("route");
-      }
+      syncRail();
+      if (SHELL) { SHELL.current($("#side-nav-full"), pane); SHELL.bar(); }
+      /* the same pane at another place: it moves there itself, and its list stays where it was */
+      if (!moved && mounted && mounted.pane === pane && mounted.route) mounted.route(hashParts().slice(2).map(readPart));
+      else renderConsole(pane);
+      if (arrived && SHELL) SHELL.counts();
     }
     const skip = $("#skip");
     if (skip) {
@@ -820,7 +700,7 @@
     syncChrome();
     openDrawer(false);
     openMenu(false);
-    if (moved) window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    if (moved) window.scrollTo({ top: 0 });
   }
   let booted = false;
   addEventListener("hashchange", () => { if (booted) route(); });
@@ -880,11 +760,6 @@
     const max = document.body.scrollHeight - innerHeight;
     $("#progress").style.width = (max > 0 ? (y / max) * 100 : 0) + "%";
     $("#nav").classList.toggle("hide", y > lastY && y > 220);
-    /* The console rail sticks at the top of the viewport. When the nav is on
-       screen and the rail is stuck, the rail steps down under the nav. */
-    const shell = $("#console-full");
-    const stuck = !!shell && !$("#page-console").hidden && shell.getBoundingClientRect().top < 16;
-    document.documentElement.classList.toggle("rail-under-nav", stuck && !$("#nav").classList.contains("hide"));
     $("#to-top").classList.toggle("on", y > 520);
     lastY = y;
     if (!reduce) {
@@ -971,11 +846,12 @@
     lineChart($("#bento-line"));
     renderPreview();
     requestAnimationFrame(fitPreview);
-    if (!$("#page-console").hidden) renderConsole(paneFromHash() || "dashboard");
+    /* these two paint an SVG with the theme's colours read once; the rest follow the tokens by themselves */
+    if (mounted && ["workbench", "campaigns"].includes(mounted.pane)) renderConsole(mounted.pane);
   }
 
-  sideNav($("#side-nav-preview"), "pv");
-  sideNav($("#side-nav-full"), "full");
+  sideNav($("#side-nav-preview"));
+  if (SHELL) SHELL.start({ go, toast, again: () => { if (mounted || !$("#page-console").hidden) renderConsole(paneFromHash() || "dashboard"); } });
   drawAll();
   $$("#page-home .seg button").forEach((btn) => btn.addEventListener("click", () => {
     const group = btn.parentElement;
