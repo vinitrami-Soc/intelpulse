@@ -14,8 +14,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 
+from .config import settings
 from .db import init_db, session_scope
 from .ioc import extract
 from .models import DEFAULT_WORKSPACE_ID
@@ -185,6 +187,17 @@ async def _rotate_key(args: argparse.Namespace) -> None:
     print("Set ENCRYPTION_KEY to the new key, then start the server and the worker again.")
 
 
+async def _syslog(args: argparse.Namespace) -> None:
+    from .logging_config import configure_logging
+    from .syslog import serve
+
+    configure_logging(settings.log_level, json_logs=settings.json_logs)
+    token = args.token or os.environ.get("SYSLOG_TOKEN", "")
+    if not token:
+        raise SystemExit("syslog: set SYSLOG_TOKEN to an API token with the `ingest` scope (console: API tokens)")
+    await serve(args.url, token, args.host, args.port)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="intelpulse")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -238,6 +251,13 @@ def main() -> None:
         "sweep", help="delete case inputs older than each workspace's retention days (held cases stay)"
     )
     sweep_parser.set_defaults(func=_sweep)
+
+    syslog_parser = sub.add_parser("syslog", help="receive syslog over UDP and TCP and pass it to a server")
+    syslog_parser.add_argument("--url", default=os.environ.get("SYSLOG_URL", "http://127.0.0.1:8000"))
+    syslog_parser.add_argument("--token", default="", help="an `ingest` API token; SYSLOG_TOKEN is safer than the command line")
+    syslog_parser.add_argument("--host", default=os.environ.get("SYSLOG_HOST", "127.0.0.1"))
+    syslog_parser.add_argument("--port", type=int, default=int(os.environ.get("SYSLOG_PORT", "5514")))
+    syslog_parser.set_defaults(func=_syslog)
 
     args = parser.parse_args()
     asyncio.run(args.func(args))

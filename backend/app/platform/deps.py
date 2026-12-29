@@ -43,7 +43,10 @@ TRIAGE_WRITES = frozenset({
     "app.routers.triage.triage_upload",      # POST /api/triage/upload
     "app.routers.triage.triage_report",      # POST /api/triage/report
 })
-INGEST_WRITES = frozenset({"app.routers.alerts.receive_alert"})  # POST /api/alerts
+INGEST_WRITES = frozenset({
+    "app.routers.alerts.receive_alert",      # POST /api/alerts
+    "app.routers.siem.receive_events",       # POST /api/events
+})
 # All a session may reach while its password must change (an admin set it).
 WHILE_CHANGING_PASSWORD = frozenset({
     "app.routers.profile.read_profile",

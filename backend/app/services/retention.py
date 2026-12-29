@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Case, CaseInput, Workspace, utcnow
 from ..platform import audit
+from . import logs
 from . import workspace_settings as ws_settings
 
 SWEEPER = "retention-sweep"
@@ -54,4 +55,18 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[int, i
         await audit.record(db, action="retention.swept", actor=SWEEPER, workspace_id=workspace_id,
                            detail={"inputs_deleted": len(ids), "retention_days": days})
         swept[workspace_id] = len(ids)
+    return swept
+
+
+async def sweep_events(db: AsyncSession, *, now: datetime | None = None) -> dict[int, int]:
+    """Log events past each workspace's days; returns {workspace id: events deleted}. Alerts stay."""
+    now = now or utcnow()
+    swept: dict[int, int] = {}
+    for workspace_id in (await db.execute(select(Workspace.id).order_by(Workspace.id))).scalars().all():
+        days = await ws_settings.event_days(db, workspace_id)
+        deleted = await logs.forget(db, workspace_id, before=int((now - timedelta(days=days)).timestamp() * 1000))
+        if deleted:
+            await audit.record(db, action="retention.events_swept", actor=SWEEPER, workspace_id=workspace_id,
+                               detail={"events_deleted": deleted, "retention_days": days})
+            swept[workspace_id] = deleted
     return swept

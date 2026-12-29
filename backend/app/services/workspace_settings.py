@@ -87,6 +87,12 @@ async def retention_days(db: AsyncSession, workspace_id: int) -> int:
     return value if isinstance(value, int) and RETENTION_RANGE[0] <= value <= RETENTION_RANGE[1] else RETENTION_DEFAULT
 
 
+async def event_days(db: AsyncSession, workspace_id: int) -> int:
+    """How long log events are kept: as long as case inputs, unless an admin says otherwise."""
+    value = await store.get_value(db, workspace_id, "event_retention_days", RETENTION_DEFAULT)
+    return value if isinstance(value, int) and RETENTION_RANGE[0] <= value <= RETENTION_RANGE[1] else RETENTION_DEFAULT
+
+
 async def describe(db: AsyncSession, box: Box, workspace_id: int) -> dict[str, Any]:
     """What an admin sees: never a key, only whether one is set and its last characters."""
     keys = {}
@@ -104,6 +110,7 @@ async def describe(db: AsyncSession, box: Box, workspace_id: int) -> dict[str, A
             "key_set": bool(slot and keys[slot]["set"]),
         })
     return {"providers": providers, "keys": keys, "retention_days": await retention_days(db, workspace_id),
+            "event_retention_days": await event_days(db, workspace_id),
             "tickets": await describe_sinks(db, box, workspace_id)}
 
 

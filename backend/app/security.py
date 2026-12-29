@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 
 # Endpoints that spend quota or CPU get their own, much smaller budget.
 # A pushed alert is triaged, so it spends quota like a triage does.
-EXPENSIVE_PREFIXES = ("/api/triage", "/api/intel/feeds", "/api/alerts")
+EXPENSIVE_PREFIXES = ("/api/triage", "/api/intel/feeds")
+# Where events arrive: larger bodies, more often. /services/collector is Splunk's address for them.
+INGEST_PREFIXES = ("/api/events", "/services/collector")
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -114,7 +116,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     def _limit_for(self, request: Request) -> tuple[str, int]:
         path = request.url.path
-        if any(path.startswith(prefix) for prefix in EXPENSIVE_PREFIXES):
+        if request.method == "POST" and path.startswith(INGEST_PREFIXES):
+            return "ingest", settings.rate_limit_ingest
+        # pushing an alert, or opening a case from one, looks its indicators up; reading alerts does not
+        if path.startswith(EXPENSIVE_PREFIXES) or (request.method == "POST" and path.startswith("/api/alerts")):
             return "triage", settings.rate_limit_triage
         if request.method in WRITE_METHODS:
             return "write", settings.rate_limit_write
@@ -123,7 +128,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if not settings.rate_limit_enabled or request.method == "OPTIONS":
             return await call_next(request)
-        if not request.url.path.startswith("/api/"):
+        if not request.url.path.startswith(("/api/", "/services/")):
             # the console's own files: one page load is a dozen of them, and none costs quota
             return await call_next(request)
 
@@ -180,7 +185,8 @@ class BodySizeLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = settings.max_upload_bytes if scope["path"].endswith("/upload") else settings.max_request_bytes
+        limit = settings.max_upload_bytes if scope["path"].endswith("/upload") else \
+            settings.max_ingest_bytes if scope["path"].startswith(INGEST_PREFIXES) else settings.max_request_bytes
         detail = {"detail": f"request body exceeds the {limit // 1024} KiB limit"}
         declared = dict(scope.get("headers") or []).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:

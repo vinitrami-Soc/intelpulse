@@ -8,7 +8,10 @@ from pathlib import Path
 
 # one file for each pytest-xdist worker, so `pytest -n` runs the suite in parallel
 TMP_DB = Path(tempfile.gettempdir()) / f"intelpulse-test-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}.db"
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TMP_DB}"
+# TEST_POSTGRES_URL (postgresql+asyncpg://user@host:port) runs the suite on Postgres instead: CI does both
+POSTGRES = os.environ.get("TEST_POSTGRES_URL", "").rstrip("/")
+PG_DATABASE = f"intelpulse_test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}"
+os.environ["DATABASE_URL"] = f"{POSTGRES}/{PG_DATABASE}" if POSTGRES else f"sqlite+aiosqlite:///{TMP_DB}"
 os.environ.pop("REDIS_URL", None)
 # A fixed test key (32 bytes, base64): the server refuses to start without one.
 os.environ["ENCRYPTION_KEY"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -26,11 +29,14 @@ import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from alembic import command  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 
 from app.db import alembic_config, engine, init_db, session_scope  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, Base, Workspace  # noqa: E402
+from app.models import DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, AuditHead, Base, Workspace  # noqa: E402
 from app.platform import accounts, auth  # noqa: E402
+from app.platform.audit import GENESIS  # noqa: E402
 from app.platform.box import server_box  # noqa: E402
 from app.platform.deps import login_throttle  # noqa: E402
 from app.security import limiter  # noqa: E402
@@ -56,17 +62,38 @@ TEMPLATE_DB = TMP_DB.with_suffix(".template.db")
 TEMPLATE_DB.unlink(missing_ok=True)   # last run's schema is not this one's
 
 
+async def _clean_postgres() -> None:
+    """The test database: made by the migrations once for each run, then emptied for each test."""
+    if not getattr(_clean_postgres, "ready", False):
+        admin = create_async_engine(f"{POSTGRES}/postgres", isolation_level="AUTOCOMMIT")
+        async with admin.connect() as conn:
+            await conn.execute(text(f"DROP DATABASE IF EXISTS {PG_DATABASE} WITH (FORCE)"))
+            await conn.execute(text(f"CREATE DATABASE {PG_DATABASE}"))
+        await admin.dispose()
+        await init_db()
+        _clean_postgres.ready = True
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        # the two rows the migrations make
+        await conn.execute(Workspace.__table__.insert().values(name=DEFAULT_WORKSPACE_NAME, kind="organization"))
+        await conn.execute(AuditHead.__table__.insert().values(id=1, hash=GENESIS, count=0))
+
+
 @pytest_asyncio.fixture
 async def clean_db():
     """A new database for each test: built once, then copied, which is a hundred times faster."""
     await engine.dispose()
-    if not TEMPLATE_DB.exists():
-        TMP_DB.unlink(missing_ok=True)
-        async with engine.begin() as conn:
-            await conn.run_sync(_build_at_head)
-        await engine.dispose()
-        shutil.copyfile(TMP_DB, TEMPLATE_DB)
-    shutil.copyfile(TEMPLATE_DB, TMP_DB)
+    if POSTGRES:
+        await _clean_postgres()
+    else:
+        if not TEMPLATE_DB.exists():
+            TMP_DB.unlink(missing_ok=True)
+            async with engine.begin() as conn:
+                await conn.run_sync(_build_at_head)
+            await engine.dispose()
+            shutil.copyfile(TMP_DB, TEMPLATE_DB)
+        shutil.copyfile(TEMPLATE_DB, TMP_DB)
     yield
     await engine.dispose()
 

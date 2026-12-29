@@ -20,13 +20,14 @@ MAX_VALUE = 8_192         # long enough for a PowerShell script block
 MAX_KEY = 120
 MAX_NESTING = 8
 DAY_MS = 86_400_000
+SPACE = " \t\r\n\x0b\x0c"        # what counts as blank, in every engine: str.strip() alone takes more
 
 MONTHS = {m: n for n, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-_ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:[.,](\d{1,9}))?\s?(Z|[+-]\d\d:?\d\d)?")
-_CLF = re.compile(r"(\d\d)/([A-Za-z]{3})/(\d{4}):(\d\d):(\d\d):(\d\d) ([+-]\d{4})")
-_BSD = re.compile(r"([A-Z][a-z]{2}) +(\d{1,2}) (?:(\d{4}) )?(\d\d):(\d\d):(\d\d)")
-_EPOCH = re.compile(r"\d{10}(?:\.\d{1,9})?\Z|\d{13}\Z|\d{16}\Z|\d{19}\Z")
+_ISO = re.compile(r"([0-9]{4})-([0-9][0-9])-([0-9][0-9])[T ]([0-9][0-9]):([0-9][0-9]):([0-9][0-9])(?:[.,]([0-9]{1,9}))? ?(Z|[+-][0-9][0-9]:?[0-9][0-9])?")
+_CLF = re.compile(r"([0-9][0-9])/([A-Za-z]{3})/([0-9]{4}):([0-9][0-9]):([0-9][0-9]):([0-9][0-9]) ([+-][0-9]{4})")
+_BSD = re.compile(r"([A-Z][a-z]{2}) +([0-9]{1,2}) (?:([0-9]{4}) )?([0-9][0-9]):([0-9][0-9]):([0-9][0-9])")
+_EPOCH = re.compile(r"[0-9]{10}(?:\.[0-9]{1,9})?\Z|[0-9]{13}\Z|[0-9]{16}\Z|[0-9]{19}\Z")
 _KEY = re.compile(r"[^A-Za-z0-9_@.-]")
 
 
@@ -61,7 +62,7 @@ def parse_time(text: str, received: int) -> int | None:
     A time without a zone is read as UTC. A syslog time has no year either: it is the latest one
     that is not more than a day after the line arrived.
     """
-    text = text.strip()
+    text = text.strip(SPACE)
     if text.startswith("audit("):   # Linux audit: audit(1766973600.123:99)
         text = text[6:].split(":")[0]
     if _EPOCH.match(text):
@@ -143,13 +144,13 @@ def loads(text: str) -> dict[str, Any] | None:
 
 def clean_ip(text: str) -> tuple[str, str]:
     """(address, port) out of what logs call an address; ("", "") when there is none in it."""
-    text = text.strip().strip("[]")
+    text = text.strip(SPACE).strip("[]")
     port = ""
-    if m := re.match(r"(\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f:.]+\]):(\d{1,5})\Z", text):
+    if m := re.match(r"([0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9A-Fa-f:.]+\]):([0-9]{1,5})\Z", text):
         text, port = m[1].rstrip("]"), m[2]
-    if m := re.match(r"::ffff:(\d{1,3}(?:\.\d{1,3}){3})\Z", text, re.IGNORECASE):
+    if m := re.match(r"::ffff:([0-9]{1,3}(?:\.[0-9]{1,3}){3})\Z", text, re.IGNORECASE):
         text = m[1]
-    if re.match(r"\d{1,3}(?:\.\d{1,3}){3}\Z", text):
+    if re.match(r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}\Z", text):
         return (text, port) if all(int(n) < 256 and str(int(n)) == n for n in text.split(".")) else ("", "")
     if ":" not in text or not re.match(r"[0-9A-Fa-f:.]{2,45}\Z", text):
         return "", ""
@@ -184,7 +185,7 @@ _HASH = {32: "md5", 40: "sha1", 64: "sha256"}
 
 def normalise(fields: dict[str, str]) -> dict[str, str]:
     """The derived fields and the clean-up the detections rely on, in place."""
-    for name in [n for n, v in fields.items() if v.strip() in _EMPTY]:
+    for name in [n for n, v in fields.items() if v.strip(SPACE) in _EMPTY]:
         del fields[name]
     for ip_field, port_field in _IPS:
         if ip_field in fields:
@@ -194,7 +195,7 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
                 if port:
                     fields.setdefault(port_field, port)
             else:
-                name = fields.pop(ip_field).strip()
+                name = fields.pop(ip_field).strip(SPACE)
                 if re.match(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z", name):   # a name where an address was expected
                     fields.setdefault(ip_field.replace(".ip", ".domain"), name)
 
@@ -215,13 +216,13 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
         fields.setdefault("file.name", basename(fields["file.path"]))
 
     if "hashes" in fields:   # Sysmon: SHA256=…,MD5=…
-        for part in re.split(r"[,\s]+", fields.pop("hashes")):
+        for part in re.split(r"[, \t\r\n]+", fields.pop("hashes")):
             kind, _, value = part.rpartition("=")
             if re.match(r"[0-9A-Fa-f]+\Z", value) and len(value) in _HASH and kind.lower() != "imphash":
                 fields.setdefault(f"file.hash.{_HASH[len(value)]}", value.lower())
 
     url = fields.get("url.full")
-    if url and (m := re.match(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@\s]*@)?(\[[^\]]+\]|[^/:?#\s]+)(?::(\d+))?([^?#\s]*)(?:\?([^#\s]*))?", url)):
+    if url and (m := re.match(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@\s]*@)?(\[[^\]]+\]|[^/:?#\s]+)(?::([0-9]+))?([^?#\s]*)(?:\?([^#\s]*))?", url, re.ASCII)):
         fields.setdefault("url.domain", m[1].strip("[]").lower())
         fields.setdefault("url.path", m[3] or "/")
         if m[4]:
@@ -244,7 +245,7 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
                 fields.setdefault("dns.question.subdomain", ".".join(labels[:-2]))
 
     status = fields.get("http.response.status_code", "")
-    if re.match(r"\d{3}\Z", status):
+    if re.match(r"[0-9]{3}\Z", status):
         fields.setdefault("event.outcome", "failure" if status >= "400" else "success")
 
     source, target = fields.get("source.ip"), fields.get("destination.ip")

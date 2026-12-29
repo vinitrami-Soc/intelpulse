@@ -59,7 +59,6 @@ async def run(client, **kw):
     return response.json()
 
 
-@pytest.mark.anyio
 async def test_the_first_triage_reports_a_first_sighting(client, swing):
     body = await run(client)
     assert len(body["diffs"]) == 1
@@ -70,7 +69,6 @@ async def test_the_first_triage_reports_a_first_sighting(client, swing):
     assert "First time" in diff["summary"]
 
 
-@pytest.mark.anyio
 async def test_an_unchanged_re_triage_says_so(client, swing):
     await run(client)
     body = await run(client)
@@ -81,7 +79,6 @@ async def test_an_unchanged_re_triage_says_so(client, swing):
     assert diff["summary"] == "No change since the last triage."
 
 
-@pytest.mark.anyio
 async def test_a_worse_verdict_five_days_later_is_an_escalation(client, swing):
     await run(client)
     swing.signal = 0.98
@@ -99,7 +96,6 @@ async def test_a_worse_verdict_five_days_later_is_an_escalation(client, swing):
     assert diff["summary"].startswith("Escalated")
 
 
-@pytest.mark.anyio
 async def test_a_source_going_quiet_is_reported(client, swing):
     await run(client)
     swing.status = "error"          # the vendor is down on the second pass
@@ -109,14 +105,12 @@ async def test_a_source_going_quiet_is_reported(client, swing):
     assert "stopped answering" in diff["summary"]
 
 
-@pytest.mark.anyio
 async def test_the_diff_never_compares_a_case_against_itself(client, swing):
     """The current case is written after the history is read, not before."""
     body = await run(client)
     assert body["diffs"][0]["previous_case_id"] != body["case_id"]
 
 
-@pytest.mark.anyio
 async def test_without_persistence_there_is_no_history_to_compare(client, swing):
     body = await run(client, persist=False)
     assert body["diffs"][0]["first_seen"] is True

@@ -51,6 +51,34 @@ jobs:
         # failure here is the pipeline's own behaviour and not a vendor's.
         run: pytest -q -n auto --dist loadfile
 
+  postgres:
+    name: backend · the same tests on Postgres
+    # SQLite is what a laptop runs and Postgres what a server does. They differ in locking, in
+    # casting, in what a foreign key does and in how text is compared, so the suite runs on both.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Test
+        working-directory: backend
+        env:
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres@localhost:5432
+        run: pytest -q -n auto --dist loadfile
+
   engine:
     name: engine parity + model + design guards
     runs-on: ubuntu-latest

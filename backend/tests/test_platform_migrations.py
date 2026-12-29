@@ -10,7 +10,7 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.db import BASELINE, _upgrade, alembic_config
+from app.db import BASELINE, _upgrade, alembic_config, migrate
 from app.models import Base
 from app.platform import audit
 
@@ -102,3 +102,20 @@ def test_running_the_migrations_twice_changes_nothing(tmp_path):
     with engine.begin() as conn:
         _upgrade(conn)
         assert _revision(conn) == _head()
+
+
+async def test_migrating_does_not_delete_what_points_at_a_rebuilt_table(tmp_path):
+    """SQLite rebuilds a table by dropping the old one. With foreign keys enforced, dropping
+    `cases` would delete every indicator of every case, so migrations run without them."""
+    engine = _engine(tmp_path)
+    with engine.begin() as conn:
+        _a_1x_database(conn)
+        conn.execute(CASES_1X.insert().values(
+            id="case-1", title="from 1.x", source="paste", verdict="high", max_score=80, indicator_count=1, duration_ms=10,
+            created_at=datetime(2026, 9, 1, tzinfo=UTC)))
+        conn.exec_driver_sql(
+            "INSERT INTO indicator_results (case_id, value, ioc_type, score, verdict, confidence, malware_families, attack_ids, payload,"
+            " created_at) VALUES ('case-1', '203.0.113.10', 'ip', 80, 'high', 1.0, '[]', '[]', '{}', '2026-09-01')")
+    await migrate(f"sqlite+aiosqlite:///{tmp_path / 'migrate.db'}")
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT count(*) FROM indicator_results").scalar_one() == 1

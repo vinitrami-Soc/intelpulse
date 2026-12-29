@@ -102,6 +102,7 @@ class Settings(BaseSettings):
     max_iocs_per_request: int = 100
     max_upload_bytes: int = 5 * 1024 * 1024
     max_request_bytes: int = 1024 * 1024      # JSON bodies; uploads use the limit above
+    max_ingest_bytes: int = 5 * 1024 * 1024   # one batch of events, compressed or not
     max_input_chars: int = 200_000            # one paste; beyond this the answer is a file
     # RFC 5737 / RFC 3849 documentation addresses are non-routable and therefore
     # dropped during extraction. The bundled offline demo dataset uses exactly
@@ -129,6 +130,7 @@ class Settings(BaseSettings):
     smtp_tls: str = "starttls"  # starttls | ssl | none
     rate_limit_write: int = 60
     rate_limit_read: int = 240
+    rate_limit_ingest: int = 600      # batches of events
     # Only enable behind a proxy you control: otherwise any client can forge
     # X-Forwarded-For and mint a fresh rate-limit identity per request.
     trust_forwarded_for: bool = False

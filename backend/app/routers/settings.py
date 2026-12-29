@@ -78,6 +78,7 @@ class SettingsUpdate(BaseModel):
     providers: dict[str, ProviderSwitch] | None = None
     keys: dict[str, str] | None = None
     retention_days: int | None = Field(None, ge=1, le=365)
+    event_retention_days: int | None = Field(None, ge=1, le=365)
     tickets: TicketsIn | None = None
 
 
@@ -184,6 +185,11 @@ async def update_settings(
         if before != body.retention_days:
             await store.set_value(db, ws, "retention_days", body.retention_days)
             changed["retention_days"] = {"from": before, "to": body.retention_days}
+    if body.event_retention_days is not None:
+        before = await ws_settings.event_days(db, ws)
+        if before != body.event_retention_days:
+            await store.set_value(db, ws, "event_retention_days", body.event_retention_days)
+            changed["event_retention_days"] = {"from": before, "to": body.event_retention_days}
 
     if changed:
         await audit.record(db, action="settings.updated", actor=actor.label, workspace_id=ws, detail=changed)
@@ -228,5 +234,6 @@ async def read_workspace(actor: Actor = Depends(require_actor), db: AsyncSession
         "kind": workspace.kind if workspace else "organization",
         "providers": providers,
         "retention_days": await ws_settings.retention_days(db, actor.workspace_id),
+        "event_retention_days": await ws_settings.event_days(db, actor.workspace_id),
         "ticket_sinks": (await ws_settings.sink_config(db, server_box(), actor.workspace_id)).sinks(),
     }

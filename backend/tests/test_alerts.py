@@ -12,10 +12,10 @@ import re
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.config import settings
-from app.db import SessionFactory, session_scope
+from app.db import SessionFactory, engine, session_scope
 from app.enrichment.base import STATUS_CLEAN, STATUS_OK, Provider, ProviderResult, Signal
 from app.ioc import Indicator
 from app.models import DEFAULT_WORKSPACE_ID, PushedAlert
@@ -206,10 +206,14 @@ async def test_deleting_a_case_deletes_its_pushed_alert(client):
 
 @pytest.mark.asyncio
 async def test_a_pushed_alert_left_without_its_case_does_not_block_a_new_push(client):
+    if engine.dialect.name == "postgresql":
+        pytest.skip("Postgres has always enforced the foreign key: no such row can be left there")
     # However it came about (a database restored from before a case was deleted, say).
     async with SessionFactory() as session:
+        await session.execute(text("PRAGMA foreign_keys=OFF"))   # as 1.x and 2.x ran, when such a row could be left
         session.add(PushedAlert(workspace_id=DEFAULT_WORKSPACE_ID, case_id="gone", source="dwellwatch", alert_id="dw-3f9a1c", severity="high"))
         await session.commit()
+    await engine.dispose()       # that connection does not check foreign keys: no one else gets it
     response = await client.post("/api/alerts", json=incident())
     assert response.status_code == 201 and response.json()["duplicate"] is False
 

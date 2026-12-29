@@ -15,17 +15,17 @@ from typing import Any
 
 import yaml
 
-from .events import MAX_LINE, MAX_VALUE, Event, flatten, loads, normalise, parse_time
+from .events import MAX_LINE, MAX_VALUE, SPACE, Event, flatten, loads, normalise, parse_time
 from .query import Test, compile_test, simplify
 from .query import parse as parse_query
 
 CONTENT = Path(__file__).resolve().parent / "content"
-_PAIR = re.compile(r'([A-Za-z_][A-Za-z0-9_.-]*)=("(?:[^"\\]|\\.)*"|\S*)')
-_BSD_TIME = r"[A-Z][a-z]{2} +\d{1,2} (?:\d{4} )?\d\d:\d\d:\d\d"
-_ISO_TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?"
-_SYSLOG = re.compile(rf"(?:<\d{{1,3}}>)?({_BSD_TIME}|{_ISO_TIME})\s+([A-Za-z0-9_.:-]+)\s+(.*)\Z", re.DOTALL)
-_RFC5424 = re.compile(r"<\d{1,3}>1 (\S+) (\S+) (\S+) (\S+) \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+)\s?(.*)\Z", re.DOTALL)
-_TAG = re.compile(r"([A-Za-z0-9_./-]{1,64})(?:\[(\d+)\])?:\s*(.*)\Z", re.DOTALL)
+_PAIR = re.compile(r'([A-Za-z_][A-Za-z0-9_.-]*)=("(?:[^"\\]|\\.)*"|\S*)', re.ASCII)
+_BSD_TIME = r"[A-Z][a-z]{2} +[0-9]{1,2} (?:[0-9]{4} )?[0-9][0-9]:[0-9][0-9]:[0-9][0-9]"
+_ISO_TIME = r"[0-9]{4}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9](?:[.,][0-9]+)?(?:Z|[+-][0-9][0-9]:?[0-9][0-9])?"
+_SYSLOG = re.compile(rf"(?:<[0-9]{{1,3}}>)?({_BSD_TIME}|{_ISO_TIME})\s+([A-Za-z0-9_.:-]+)\s+(.*)\Z", re.DOTALL | re.ASCII)
+_RFC5424 = re.compile(r"<[0-9]{1,3}>1 (\S+) (\S+) (\S+) (\S+) \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+)\s?(.*)\Z", re.DOTALL | re.ASCII)
+_TAG = re.compile(r"([A-Za-z0-9_./-]{1,64})(?:\[([0-9]+)\])?:\s*(.*)\Z", re.DOTALL | re.ASCII)
 # where agents put the line itself: Docker, Fluent Bit, journald, Vector, Splunk
 _CARRIED = ("message", "log", "MESSAGE", "_raw", "line")
 
@@ -71,7 +71,7 @@ class Parser:
         for target, names in self.fields.items():
             for name in names:
                 value = own.get(name)
-                if value is not None and value.strip() not in ("", "-"):
+                if value is not None and value.strip(SPACE) not in ("", "-"):
                     out[target] = value
                     break
         for target, stem in self.joined.items():
@@ -104,7 +104,7 @@ def _put(out: dict[str, str], values: dict[str, str]) -> None:
 
 def _time_text(fields: dict[str, str], name: str) -> str:
     """A field, or two joined (`date+time`) where a source splits them."""
-    return " ".join(fields.get(part, "") for part in name.split("+")).strip()
+    return " ".join(fields.get(part, "") for part in name.split("+")).strip(SPACE)
 
 
 @lru_cache(maxsize=1)
@@ -149,10 +149,10 @@ def read_cef(text: str) -> dict[str, str] | None:
     found = {"vendor": vendor, "product": product, "version": version, "signature": signature,
              "name": name, "severity": severity}
     # a value runs to the next " key=", so it may hold spaces; \= is an equals sign inside one
-    marks = list(re.finditer(r"(?:^|\s)([A-Za-z0-9_.]+)=", extension))
+    marks = list(re.finditer(r"(?:^|\s)([A-Za-z0-9_.]+)=", extension, re.ASCII))
     for n, mark in enumerate(marks):
         end = marks[n + 1].start() if n + 1 < len(marks) else len(extension)
-        value = extension[mark.end():end].strip()
+        value = extension[mark.end():end].strip(SPACE)
         found.setdefault(mark[1], re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], value))
     return found
 
@@ -169,8 +169,8 @@ def read_leef(text: str) -> dict[str, str] | None:
         mark = chr(int(m[1], 16))
     for part in header[-1].split(mark):
         key, sign, value = part.partition("=")
-        if sign and key.strip():
-            found.setdefault(re.sub(r"[^A-Za-z0-9_.-]", "_", key.strip()), value.strip())
+        if sign and key.strip(SPACE):
+            found.setdefault(re.sub(r"[^A-Za-z0-9_.-]", "_", key.strip(SPACE)), value.strip(SPACE))
     return found
 
 
@@ -268,7 +268,7 @@ def _from_json(data: dict[str, Any], received: int, raw: str) -> Event:
         if parser.when_any and not any(_at(data, name) is not None for name in parser.when_any):
             continue
         if not parser.when and not parser.when_any:   # the last one, which takes anything
-            carried = next((data[k] for k in _CARRIED if isinstance(data.get(k), str) and data[k].strip()), None)
+            carried = next((data[k] for k in _CARRIED if isinstance(data.get(k), str) and data[k].strip(SPACE)), None)
             if carried is not None:
                 inner = _from_line(carried, received)
                 if inner.fields.get("event.dataset") not in ("generic", "syslog"):
@@ -305,7 +305,7 @@ def parse(record: str | dict[str, Any], received: int, *, host: str = "") -> Eve
     if isinstance(record, dict):
         event = _from_json(record, received, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
     else:
-        text = record.strip()
+        text = record.strip(SPACE)
         data = loads(text) if text.startswith("{") else None
         event = _from_line(record, received) if data is None else _from_json(data, received, text)
     if host:

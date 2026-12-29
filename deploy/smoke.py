@@ -29,6 +29,9 @@ from typing import Any
 
 SAMPLE = ("Sep 18 02:14:11 fw-edge-01 kernel: [UFW BLOCK] IN=eth0 SRC=185.220.101.34 DST=10.20.4.15 "
           "PROTO=TCP DPT=445\nSep 18 02:14:12 proxy-01 squid: TCP_DENIED/403 GET hxxp://malware-drop[.]example/payload.bin")
+# twelve failed sign-ins and one that works, from an RFC 5737 address: a guessed password
+ATTACK = [{"message": f"Dec 29 10:00:{n:02} smoke-01 sshd[{n}]: Failed password for root from 203.0.113.10 port 4{n} ssh2"} for n in range(12)]
+ATTACK.append({"message": "Dec 29 10:00:30 smoke-01 sshd[99]: Accepted password for root from 203.0.113.10 port 50 ssh2"})
 VERDICTS = {"critical", "high", "medium", "low", "informational"}
 
 
@@ -143,6 +146,14 @@ def main() -> int:
             expect("and gets a verdict", verdict in VERDICTS, f"{verdict}, score {result.get('score')}")
             found = [i.get("value") for i in result.get("indicators", [])]
             expect("for the indicators in the alert", "185.220.101.34" in found, ", ".join(map(str, found)))
+
+            status, taken = person.call("POST", "/api/events", ATTACK)
+            expect("logs are taken in", status == 202 and taken.get("accepted") == len(ATTACK), taken)
+            status, queue = person.call("GET", "/api/alerts")
+            rules = [a.get("rule_id") for a in (queue or {}).get("alerts", [])]
+            expect("and the attack in them becomes an alert", "auth_bruteforce_success" in rules, ", ".join(rules))
+            status, seen = person.call("GET", "/api/search?q=outcome%3Afailure%20%7C%20stats%20count%20by%20src")
+            expect("and can be searched for", status == 200 and seen["stats"]["rows"] == [["203.0.113.10", 12]], seen if status != 200 else "")
 
             status, cases = person.call("GET", "/api/cases")
             expect("the case is stored in the new workspace",

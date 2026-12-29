@@ -302,6 +302,85 @@ curl -s -X POST localhost:8000/api/alerts -H 'Content-Type: application/json' -d
 
 ---
 
+## Sending events
+
+The SIEM's intake. Any log goes in as it is: each record's format is recognised by itself, and what is
+not recognised is kept as text.
+
+```bash
+# a log file, line by line
+curl -H "Authorization: Bearer $TOKEN" --data-binary @/var/log/auth.log https://intel.example.org/api/events
+# JSON, one object or an array; gzip is welcome
+gzip -c cloudtrail.json | curl -H "Authorization: Bearer $TOKEN" -H "Content-Encoding: gzip" \
+  --data-binary @- https://intel.example.org/api/events
+```
+
+`POST /api/events` answers `202` with `{"accepted": 13, "alerts": 3, "datasets": {"linux.sshd": 13}}`, after
+the events are stored and the detections have run. The token's scope is `ingest`: it can send, and read
+nothing. A batch is at most 5 MB as sent, 25 MB unpacked and 10,000 events; a workspace has a daily budget
+the server's owner sets (`429`, `event_budget`). `?host=web-01` names the host for records that do not.
+
+**Splunk's HTTP Event Collector** is spoken at Splunk's own addresses, so Vector, Fluent Bit, the
+OpenTelemetry Collector, Docker's `splunk` driver and Cribl need only an address and a token:
+`/services/collector/event`, `/services/collector/raw` and `/services/collector/health`, with
+`Authorization: Splunk <token>`.
+
+**Syslog**, for what speaks nothing else: `python -m app.cli syslog` (in the deploy kit, the `syslog`
+profile) listens on UDP and TCP 5514 and passes the lines on.
+
+## Searching
+
+`GET /api/search?q=outcome:failure and src:203.0.113.0/24&hours=24&limit=50`
+
+| Parameter | |
+| --- | --- |
+| `q` | the query; empty is everything |
+| `from`, `to` | epoch milliseconds; or `hours`, counted back from now (24) |
+| `limit` | events in the answer, at most 500 (50) |
+| `before` | the next page: the two numbers of `next`, joined with a dot |
+
+The answer has `events` (newest first, each with `fields`, the raw `message` and the `rules` it matched),
+`total` (`capped` when there are more than 100,000), `histogram` (`[start, events, of which matched a
+rule]`, each `step` ms wide), `facets` (the most common values) and `next`. A query that ends in figures
+answers with `stats` (`columns`, `rows`) instead of events. A query that cannot be read is `422` with
+`error: "query"`, a sentence, and `at`, the position it is about.
+
+| Query | Finds |
+| --- | --- |
+| `user:alice outcome:failure` | both; terms side by side mean `and` |
+| `host:(web-01 or web-02) and not src:10.0.0.0/8` | values, groups, networks |
+| `cmd:*-enc* status>=500 "failed password"` | wildcards, numbers, a phrase in the raw line |
+| `url:/\.php\?.*union/` | a regular expression, ignoring case |
+| `user.name:*` | events that have the field |
+| `outcome:failure \| stats count, dc(user) by src` | figures: `count`, `dc`, `sum`, `min`, `max`, `avg` |
+| `\| top 10 host` · `\| rare process.name` | the most and the least common |
+
+Short names: `ip` (either side), `src`, `dst`, `port`, `user`, `host`, `proc`, `parent`, `cmd`, `file`,
+`hash`, `domain`, `url`, `status`, `ua`, `dataset`, `category`, `action`, `outcome`, `code`, `rule`, `threat`.
+Any other name is a field as the event has it, ECS or the source's own (`aws.userIdentity.type`).
+
+`GET` and `POST /api/searches` and `DELETE /api/searches/{id}` keep searches for the workspace.
+
+## Alerts and detections
+
+| Request | |
+| --- | --- |
+| `GET /api/alerts` | the queue, most serious first; `status` (`active`, `open`, `acknowledged`, `closed`), `level`, `rule`, `q`, `kind` and `name` of an entity, `assignee` (`0`: nobody's), `hours`, `sort=last` |
+| `GET /api/alerts/{id}` | its events, its rule with what to do, and other alerts that name the same things |
+| `PATCH /api/alerts/{id}` | `status`, `verdict` (needed to close), `assignee_id` |
+| `PATCH /api/alerts` | the same for `ids`, at most 200 at once |
+| `POST /api/alerts/{id}/case` | opens a case: the indicators are looked up and scored, the ticket written |
+| `GET /api/rules` | every detection as this workspace has tuned it, with its alerts of the last week |
+| `POST /api/rules/try?hours=24` | what a rule would have found; nothing is saved |
+| `POST /api/rules` | a rule of your own: `{"sigma": "…"}`, or `{"title", "query", "level", "group_by"}` (admin) |
+| `PATCH /api/rules/{id}` | `enabled`, `level`, `exceptions` (queries, with a note), `source` of your own (admin) |
+| `GET /api/entities`, `GET /api/entity?kind=ip&name=…` | hosts, people and addresses by risk, and one of them with the arithmetic |
+| `GET /api/siem/overview?hours=24` | the first screen's figures |
+| `GET /api/logsources` | who sends what, who has stopped, the formats read, and today's budget |
+| `DELETE /api/events?what=sample` | the sample data and its alerts; `what=all` for every event (admin) |
+
+`POST /api/alerts` is still how another SIEM pushes an alert of its own.
+
 ## Cases
 
 | Method | Path | Notes |

@@ -42,6 +42,8 @@ celery_app.conf.update(
         "nvd-daily": {"task": "intelpulse.refresh_nvd", "schedule": crontab(minute=45, hour=5)},
         # tier 1 past each workspace's retention days goes, hourly (spec 6.5)
         "retention-hourly": {"task": "intelpulse.retention_sweep", "schedule": crontab(minute=51)},
+        # a log source that has stopped is an alert of its own: nothing else would notice
+        "quiet-sources": {"task": "intelpulse.quiet_sources", "schedule": crontab(minute="*/15")},
         # GET /healthz reads it: beat scheduled it, a worker ran it, the database took it
         "heartbeat-minute": {"task": "intelpulse.heartbeat", "schedule": 60.0},
     },
@@ -71,7 +73,15 @@ async def _sweep() -> int:
     from .services import retention
 
     async with session_scope() as session:
-        return sum((await retention.sweep(session)).values())
+        swept = sum((await retention.sweep(session)).values())
+    async with session_scope() as session:      # apart, so a long delete cannot undo the first
+        return swept + sum((await retention.sweep_events(session)).values())
+
+
+async def _quiet() -> int:
+    from .services import logs
+
+    return await logs.raise_quiet_sources()
 
 
 async def _heartbeat() -> None:
@@ -90,6 +100,11 @@ def heartbeat_task() -> None:
 @celery_app.task(name="intelpulse.retention_sweep")
 def retention_sweep_task() -> int:
     return _run(_sweep())
+
+
+@celery_app.task(name="intelpulse.quiet_sources")
+def quiet_sources_task() -> int:
+    return _run(_quiet())
 
 
 @celery_app.task(name="intelpulse.refresh_feodo")
