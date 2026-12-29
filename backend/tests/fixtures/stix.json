@@ -1,0 +1,461 @@
+{
+ "case": {
+  "id": "1f0c8a52-6f0e-4a3b-9d61-0a4b8c7d2e10",
+  "workspace_id": 1,
+  "title": "It's “loud” \\ odd",
+  "verdict": "high",
+  "max_score": 84,
+  "priority": "critical",
+  "created_at": "2026-12-29T09:30:00.250000+00:00",
+  "indicators": [
+   {
+    "value": "185.220.101.34",
+    "type": "ip",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": [
+     "Zeta",
+     "Alpha Bot",
+     "Zeta"
+    ],
+    "tags": [
+     "ssh",
+     "brute",
+     "ssh",
+     ""
+    ],
+    "attack_techniques": [
+     {
+      "id": "T1110"
+     },
+     {
+      "id": "T1071.004"
+     }
+    ]
+   },
+   {
+    "value": "2001:db8::1",
+    "type": "ip",
+    "score": 15,
+    "verdict": "low",
+    "confidence": 0.125,
+    "malware_families": []
+   },
+   {
+    "value": "evil.example.com",
+    "type": "domain",
+    "score": 0,
+    "verdict": "informational",
+    "confidence": null,
+    "malware_families": []
+   },
+   {
+    "value": "https://evil.example.com/?q='a\\b'",
+    "type": "url",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": [
+     "alpha bot"
+    ]
+   },
+   {
+    "value": "dddddddddddddddddddddddddddddddd",
+    "type": "hash",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   },
+   {
+    "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "type": "hash",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   },
+   {
+    "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "type": "hash",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   },
+   {
+    "value": "a@evil.example.com",
+    "type": "email",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   },
+   {
+    "value": "cve-2024-3400",
+    "type": "cve",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   },
+   {
+    "value": "cve-2024-3400",
+    "type": "cve",
+    "score": 84,
+    "verdict": "high",
+    "confidence": 0.655,
+    "malware_families": []
+   }
+  ]
+ },
+ "techniques": [
+  "T1110",
+  "T1059.001"
+ ],
+ "workspace": "Example Freight",
+ "bundle": {
+  "type": "bundle",
+  "id": "bundle--26dc8aaa-f29b-51c8-98fb-67a967239745",
+  "objects": [
+   {
+    "type": "identity",
+    "spec_version": "2.1",
+    "id": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Example Freight",
+    "identity_class": "organization"
+   },
+   {
+    "type": "attack-pattern",
+    "spec_version": "2.1",
+    "id": "attack-pattern--d8136259-fd15-5a53-be97-45ec3b3e8541",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Brute Force",
+    "external_references": [
+     {
+      "source_name": "mitre-attack",
+      "external_id": "T1110",
+      "url": "https://attack.mitre.org/techniques/T1110/"
+     }
+    ],
+    "kill_chain_phases": [
+     {
+      "kill_chain_name": "mitre-attack",
+      "phase_name": "credential-access"
+     }
+    ]
+   },
+   {
+    "type": "attack-pattern",
+    "spec_version": "2.1",
+    "id": "attack-pattern--1b667cd6-fede-5250-9f48-9ebad93bfae7",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Command and Scripting Interpreter: PowerShell",
+    "external_references": [
+     {
+      "source_name": "mitre-attack",
+      "external_id": "T1059.001",
+      "url": "https://attack.mitre.org/techniques/T1059/001/"
+     }
+    ],
+    "kill_chain_phases": [
+     {
+      "kill_chain_name": "mitre-attack",
+      "phase_name": "execution"
+     }
+    ]
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "185.220.101.34",
+    "pattern": "[ipv4-addr:value = '185.220.101.34']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100.",
+    "labels": [
+     "brute",
+     "ssh"
+    ]
+   },
+   {
+    "type": "malware",
+    "spec_version": "2.1",
+    "id": "malware--29c19ca9-2623-50db-83bf-41e0de9c222c",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Alpha Bot",
+    "is_family": true
+   },
+   {
+    "type": "relationship",
+    "spec_version": "2.1",
+    "id": "relationship--3be915a9-2cce-5cf9-b9ff-71dd5fd4f26b",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "relationship_type": "indicates",
+    "source_ref": "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+    "target_ref": "malware--29c19ca9-2623-50db-83bf-41e0de9c222c"
+   },
+   {
+    "type": "malware",
+    "spec_version": "2.1",
+    "id": "malware--1ca3cea8-59a2-5e08-937d-30a0fcc31222",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Zeta",
+    "is_family": true
+   },
+   {
+    "type": "relationship",
+    "spec_version": "2.1",
+    "id": "relationship--fdd62ca9-193f-5540-aa13-4ae02f09bdfd",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "relationship_type": "indicates",
+    "source_ref": "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+    "target_ref": "malware--1ca3cea8-59a2-5e08-937d-30a0fcc31222"
+   },
+   {
+    "type": "relationship",
+    "spec_version": "2.1",
+    "id": "relationship--90d37134-d15a-5292-9268-ac9487d24d8b",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "relationship_type": "indicates",
+    "source_ref": "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+    "target_ref": "attack-pattern--d8136259-fd15-5a53-be97-45ec3b3e8541"
+   },
+   {
+    "type": "attack-pattern",
+    "spec_version": "2.1",
+    "id": "attack-pattern--bbd5e8a6-0ad9-526e-a890-9279eecf6748",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "Application Layer Protocol: DNS",
+    "external_references": [
+     {
+      "source_name": "mitre-attack",
+      "external_id": "T1071.004",
+      "url": "https://attack.mitre.org/techniques/T1071/004/"
+     }
+    ],
+    "kill_chain_phases": [
+     {
+      "kill_chain_name": "mitre-attack",
+      "phase_name": "command-and-control"
+     }
+    ]
+   },
+   {
+    "type": "relationship",
+    "spec_version": "2.1",
+    "id": "relationship--e1ff2d75-b18f-55e3-a2a1-2d34299a0129",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "relationship_type": "indicates",
+    "source_ref": "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+    "target_ref": "attack-pattern--bbd5e8a6-0ad9-526e-a890-9279eecf6748"
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--6ffe02d0-9d70-520e-92d1-95b4d2ae6c01",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "2001:db8::1",
+    "pattern": "[ipv6-addr:value = '2001:db8::1']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "anomalous-activity"
+    ],
+    "confidence": 13,
+    "description": "Verdict low, score 15 of 100."
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--395680ea-bce9-55a9-8513-1e22d8eef4ec",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "evil.example.com",
+    "pattern": "[domain-name:value = 'evil.example.com']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "unknown"
+    ],
+    "confidence": 0,
+    "description": "Verdict informational, score 0 of 100."
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--3138f4aa-fd8d-5371-9020-3f7765a4ee82",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "https://evil.example.com/?q='a\\b'",
+    "pattern": "[url:value = 'https://evil.example.com/?q=\\'a\\\\b\\'']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100."
+   },
+   {
+    "type": "relationship",
+    "spec_version": "2.1",
+    "id": "relationship--76148fc3-3ca1-5a14-aca9-99ec76df04e6",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "relationship_type": "indicates",
+    "source_ref": "indicator--3138f4aa-fd8d-5371-9020-3f7765a4ee82",
+    "target_ref": "malware--29c19ca9-2623-50db-83bf-41e0de9c222c"
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--b978f7e2-2f83-555c-a16b-55a5cc388cc6",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "dddddddddddddddddddddddddddddddd",
+    "pattern": "[file:hashes.MD5 = 'dddddddddddddddddddddddddddddddd']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100."
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--26507e26-41bf-532e-94d8-a1ddad95da25",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "pattern": "[file:hashes.'SHA-1' = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100."
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--ab09bdb7-b2cc-51d5-8bdd-1156ce678863",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "pattern": "[file:hashes.'SHA-256' = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100."
+   },
+   {
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--e323215e-ade7-53e5-bf62-e6b7392c3854",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "a@evil.example.com",
+    "pattern": "[email-addr:value = 'a@evil.example.com']",
+    "pattern_type": "stix",
+    "valid_from": "2026-12-29T09:30:00.250Z",
+    "indicator_types": [
+     "malicious-activity"
+    ],
+    "confidence": 66,
+    "description": "Verdict high, score 84 of 100."
+   },
+   {
+    "type": "vulnerability",
+    "spec_version": "2.1",
+    "id": "vulnerability--773634e1-4012-5027-8fac-65466495440c",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "CVE-2024-3400",
+    "external_references": [
+     {
+      "source_name": "cve",
+      "external_id": "CVE-2024-3400"
+     }
+    ]
+   },
+   {
+    "type": "grouping",
+    "spec_version": "2.1",
+    "id": "grouping--39337c1b-f548-5f71-9081-0b0652b54300",
+    "created_by_ref": "identity--fe8f19c4-3dcf-561d-8ba8-17dcf7d4ba4f",
+    "created": "2026-12-29T09:30:00.250Z",
+    "modified": "2026-12-29T09:30:00.250Z",
+    "name": "It's “loud” \\ odd",
+    "description": "IntelPulse case 1f0c8a52-6f0e-4a3b-9d61-0a4b8c7d2e10: priority critical, verdict high, score 84 of 100.",
+    "context": "suspicious-activity",
+    "object_refs": [
+     "attack-pattern--d8136259-fd15-5a53-be97-45ec3b3e8541",
+     "attack-pattern--1b667cd6-fede-5250-9f48-9ebad93bfae7",
+     "indicator--a40e7256-8a58-5aab-a440-45447b61354d",
+     "malware--29c19ca9-2623-50db-83bf-41e0de9c222c",
+     "relationship--3be915a9-2cce-5cf9-b9ff-71dd5fd4f26b",
+     "malware--1ca3cea8-59a2-5e08-937d-30a0fcc31222",
+     "relationship--fdd62ca9-193f-5540-aa13-4ae02f09bdfd",
+     "relationship--90d37134-d15a-5292-9268-ac9487d24d8b",
+     "attack-pattern--bbd5e8a6-0ad9-526e-a890-9279eecf6748",
+     "relationship--e1ff2d75-b18f-55e3-a2a1-2d34299a0129",
+     "indicator--6ffe02d0-9d70-520e-92d1-95b4d2ae6c01",
+     "indicator--395680ea-bce9-55a9-8513-1e22d8eef4ec",
+     "indicator--3138f4aa-fd8d-5371-9020-3f7765a4ee82",
+     "relationship--76148fc3-3ca1-5a14-aca9-99ec76df04e6",
+     "indicator--b978f7e2-2f83-555c-a16b-55a5cc388cc6",
+     "indicator--26507e26-41bf-532e-94d8-a1ddad95da25",
+     "indicator--ab09bdb7-b2cc-51d5-8bdd-1156ce678863",
+     "indicator--e323215e-ade7-53e5-bf62-e6b7392c3854",
+     "vulnerability--773634e1-4012-5027-8fac-65466495440c"
+    ]
+   }
+  ]
+ }
+}

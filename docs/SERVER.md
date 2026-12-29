@@ -84,8 +84,7 @@ It prints `the audit log is intact`, or exits `1` and lists each record that was
 
 Scripts use API tokens, made by an admin in API tokens: `read` (every GET), `triage` (read, plus
 extract and triage) or `ingest` (only `POST /api/alerts`). A token belongs to its workspace and is
-shown once. The shared `API_TOKEN` of IntelPulse 1.x still works for the first organization, and
-goes in 3.0; `setup.sh` leaves it empty.
+shown once. The shared `API_TOKEN` of IntelPulse 1.x is gone in 3.0: a script that sends it gets `401`.
 
 ## Monitoring and logs
 

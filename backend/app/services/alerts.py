@@ -12,7 +12,7 @@ from sqlalchemy import case as when
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Alert, AlertEntity, LogEvent, LogSource, User
+from ..models import Alert, AlertEntity, Case, LogEvent, LogSource, User
 from ..platform import audit
 from ..platform.auth import Actor
 from ..platform.errors import ApiError
@@ -222,6 +222,19 @@ async def update(db: AsyncSession, actor: Actor, ids: list[int], changes: dict[s
                            target=",".join(str(i) for i in sorted(set(ids)))[:500],
                            detail={"alerts": changed, **{k: v for k, v in changes.items() if v is not None or k == "assignee_id"}})
     return changed
+
+
+async def join_case(db: AsyncSession, actor: Actor, alert: Alert, case: Case) -> None:
+    """Another alert of the same story, in a case someone already has. The case is as urgent as the worst of them."""
+    if case.status == "closed":
+        raise ApiError(409, "closed", "that case is closed: reopen it, or open another")
+    alert.case_id = case.id
+    if RANK[alert.level] > RANK.get(case.priority, 0):
+        case.priority = alert.level
+    if alert.status == "open":
+        alert.status, alert.acknowledged_at = "acknowledged", now_ms()
+    await audit.record(db, action="case.alert_added", actor=actor.label, workspace_id=actor.workspace_id, target=case.id,
+                       detail={"alert": alert.id, "title": alert.title})
 
 
 # -- the overview ----------------------------------------------------------------------------

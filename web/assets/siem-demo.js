@@ -543,8 +543,8 @@
       ["PATCH", /^\/api\/alerts$/, (_, p, body) => ({ changed: update(body.ids, body) })],
       ["GET", /^\/api\/alerts\/(\d+)$/, ([id]) => { const found = detail(id); return Object.assign(found, { rule: rulesListed().find((r) => r.id === found.rule_id) || null }); }],
       ["PATCH", /^\/api\/alerts\/(\d+)$/, ([id], p, body) => { update([Number(id)], body); return detail(id); }],
-      ["POST", /^\/api\/alerts\/(\d+)\/case$/, ([id]) => {
-        const alert = alertOf(id), made = cases(detail(id), merged().get(alert.rule_id));
+      ["POST", /^\/api\/alerts\/(\d+)\/case$/, ([id], p, body) => {
+        const alert = alertOf(id), made = cases(detail(id), merged().get(alert.rule_id), clock(), body && body.case_id);
         alert.case_id = made.case_id;
         if (alert.status === "open") update([alert.id], { status: "acknowledged" });
         return made;

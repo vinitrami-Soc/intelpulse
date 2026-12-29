@@ -5,24 +5,28 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import case as when
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
-from ..models import SERVER, AuditLog, Case, CaseInput, IndicatorResult, PushedAlert, User
+from ..models import SERVER, Alert, AuditLog, Case, CaseInput, IndicatorResult, PushedAlert, User, Workspace
 from ..platform import audit, scope
 from ..platform.auth import Actor
 from ..platform.box import server_box
 from ..platform.deps import require_actor, require_admin, require_member, require_session_admin
 from ..platform.errors import ApiError
 from ..schemas import CaseSummary, CaseUpdate
-from ..services import case_inputs, retention, views, workflow
+from ..services import alerts, case_inputs, retention, stix, views, workflow
 from ..services import workspace_settings as ws_settings
 from ..services.reports import alert_for, case_json, case_markdown
 from ..services.tickets import TicketError, create_ticket
+from ..siem.sigma import LEVELS
 
 router = APIRouter(tags=["cases"])
+_urgency = when({level: n for n, level in enumerate(LEVELS)}, value=Case.priority, else_=0)
 
 
 @router.get("/cases", response_model=list[CaseSummary])
@@ -37,15 +41,19 @@ async def list_cases(
     source: str | None = Query(None, max_length=40),
     assignee: str | None = Query(None, pattern=r"^(me|none|[1-9][0-9]{0,18})$",
                                  description="`me`, `none`, or a member's id"),
+    priority: Literal["critical", "high", "medium", "low", "informational"] | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
+    sort: Literal["new", "priority"] = Query("new", description="newest first, or the most urgent"),
     actor: Actor = Depends(require_actor),
     session: AsyncSession = Depends(get_session),
 ) -> list[CaseSummary]:
-    """The workspace's cases, newest first, searched and filtered."""
+    """The workspace's cases, newest first or most urgent first, searched and filtered."""
     query = select(Case).where(Case.workspace_id == actor.workspace_id)
     if verdict:
         query = query.where(Case.verdict == verdict)
+    if priority:
+        query = query.where(Case.priority == priority)
     if status == "open":
         query = query.where(Case.status != "closed")
     elif status:
@@ -70,7 +78,7 @@ async def list_cases(
                            func.lower(IndicatorResult.value).contains(text, autoescape=True)),
         ))
     rows = (
-        await session.execute(query.order_by(Case.created_at.desc()).limit(limit).offset(offset))
+        await session.execute(query.order_by(*((_urgency.desc(),) if sort == "priority" else ()), Case.created_at.desc()).limit(limit).offset(offset))
     ).scalars().all()
     assignees = {row.assignee_id for row in rows if row.assignee_id}
     people = {
@@ -98,6 +106,7 @@ async def list_cases(
             held=row.held,
             input_deleted_at=workflow.iso(row.input_deleted_at),
             created_by=row.created_by,
+            priority=row.priority,
         )
         for row in rows
     ]
@@ -134,6 +143,13 @@ async def get_case(
         "indicators": [row.payload for row in rows],
         # What a SIEM pushed, when the case came in through /api/alerts; otherwise null.
         "alert": await alert_for(session, case.id),
+        "priority": case.priority,
+        # our own alerts this case is about, oldest first: the story it has to explain
+        "alerts": [alerts.shown(a) for a in (await session.execute(
+            select(Alert).where(Alert.case_id == case.id).order_by(Alert.first, Alert.id))).scalars()],
+        "notes": await workflow.notes_for(session, case.id),
+        "timeline": await workflow.timeline(session, case),
+        "ticket_sinks": (await ws_settings.sink_config(session, server_box(), actor.workspace_id)).sinks(),
         **await _workflow_of(session, case),
     }
 
@@ -179,6 +195,48 @@ async def case_report(
     return PlainTextResponse(markdown, media_type="text/markdown")
 
 
+@router.get("/cases/{case_id}/stix")
+async def case_stix(case_id: str, actor: Actor = Depends(require_actor), session: AsyncSession = Depends(get_session)) -> JSONResponse:
+    """The case as a STIX 2.1 bundle, for MISP, OpenCTI or another threat-intelligence platform."""
+    case = await scope.case_in(session, actor, case_id)
+    rows = (await session.execute(select(IndicatorResult).where(IndicatorResult.case_id == case.id).order_by(IndicatorResult.id))).scalars().all()
+    pushed = await alert_for(session, case.id)
+    named = (await session.execute(select(Alert.techniques).where(Alert.case_id == case.id))).scalars().all()
+    techniques = list(dict.fromkeys([t for each in named for t in each] + list((pushed or {}).get("attack_techniques") or [])))
+    workspace = await session.get(Workspace, case.workspace_id)
+    return JSONResponse(stix.bundle(case, list(rows), techniques, workspace=workspace.name if workspace else "IntelPulse"),
+                        media_type="application/stix+json;version=2.1")
+
+
+class NoteIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=workflow.NOTE_LIMIT)
+
+    @field_validator("text")
+    @classmethod
+    def _something(cls, value: str) -> str:
+        value = value.replace("\x00", "").strip()
+        if not value:
+            raise ValueError("a note needs some text")
+        return value
+
+
+@router.post("/cases/{case_id}/notes", status_code=201)
+async def add_note(case_id: str, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> dict:
+    """What you found or did. Sealed on the server, like the case's input."""
+    return await workflow.add_note(session, actor, await scope.case_in(session, actor, case_id), body.text)
+
+
+@router.patch("/cases/{case_id}/notes/{note_id}")
+async def edit_note(case_id: str, note_id: int, body: NoteIn, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> dict:
+    return await workflow.edit_note(session, actor, await scope.case_in(session, actor, case_id), note_id, body.text)
+
+
+@router.delete("/cases/{case_id}/notes/{note_id}", status_code=204)
+async def remove_note(case_id: str, note_id: int, actor: Actor = Depends(require_member), session: AsyncSession = Depends(get_session)) -> None:
+    """Your own note, or, for an admin, anyone's."""
+    await workflow.remove_note(session, actor, await scope.case_in(session, actor, case_id), note_id)
+
+
 @router.post("/cases/{case_id}/ticket")
 async def raise_ticket(
     case_id: str,
@@ -212,8 +270,8 @@ async def delete_case(
 ) -> None:
     await scope.case_in(session, actor, case_id)
     kept = await session.get(CaseInput, case_id)
-    # SQLite does not enforce the foreign keys here, so the pushed alert goes by hand: left
-    # behind, it would make a re-push of the same alert point at a case that is gone.
+    # by hand, not only by the foreign key: a pushed alert left behind would make a re-push of the
+    # same alert point at a case that is gone
     await session.execute(delete(PushedAlert).where(PushedAlert.case_id == case_id))
     await session.execute(delete(CaseInput).where(CaseInput.case_id == case_id))
     await session.execute(delete(Case).where(Case.id == case_id))
@@ -343,12 +401,12 @@ async def audit_log(
 
 @router.get("/audit/verify")
 async def verify_audit(actor: Actor = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> dict:
-    """Recompute the hash chain. The chain is the whole server's, so only its owner (or the
-    1.x token) is told which records are wrong; another admin learns whether it holds."""
+    """Recompute the hash chain. The chain is the whole server's, so only its owner is told which
+    records are wrong; another admin learns whether it holds."""
     problems = await audit.verify(session)
     count = (await session.execute(select(func.count(AuditLog.id)))).scalar_one()
     answer = {"intact": not problems, "records": count, "problems": len(problems)}
-    if actor.owner or actor.via == "legacy":
+    if actor.owner:
         answer["details"] = problems[:100]
     await audit.record(session, action="audit.verified", actor=actor.label, workspace_id=actor.workspace_id,
                        detail={"intact": not problems})

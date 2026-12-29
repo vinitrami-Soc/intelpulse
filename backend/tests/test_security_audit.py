@@ -11,7 +11,6 @@ import time
 
 import pytest
 
-from app.config import settings
 from app.ioc import extract
 from app.security import limiter
 from app.text import clean_label, md_text
@@ -106,46 +105,42 @@ async def test_reads_from_a_foreign_origin_are_answered_but_not_shared(client):
 
 # ─────────────────────────────────── F2 — no way to require credentials (A07)
 @pytest.mark.asyncio
-async def test_with_a_token_configured_every_data_route_requires_it(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_token", "s3cret-token-for-tests")
-    missing = await client.get("/api/cases")
-    wrong = await client.get("/api/cases", headers={"Authorization": "Bearer s3cret-token-for-test"})
-    other_scheme = await client.get("/api/cases", headers={"Authorization": "Basic s3cret-token-for-tests"})
-    right = await client.get("/api/cases", headers={"Authorization": "Bearer s3cret-token-for-tests"})
-    assert (missing.status_code, wrong.status_code, other_scheme.status_code) == (401, 401, 401)
-    assert missing.headers["www-authenticate"].startswith("Bearer")
-    assert right.status_code == 200
+async def test_every_data_route_requires_a_credential_that_is_right(client, people, monkeypatch):
+    """The shared API_TOKEN of 1.x, which answered here until 3.0, opens nothing now."""
+    monkeypatch.setenv("API_TOKEN", "s3cret-token-for-tests")
+    script = await people.token(client, "read")
+    sent = script.headers["Authorization"]
+    stranger = people._client()
+    codes = [(await stranger.get("/api/cases", headers=headers)).status_code for headers in (
+        {}, {"Authorization": "Bearer s3cret-token-for-tests"}, {"Authorization": sent[:-1]}, {"Authorization": sent.replace("Bearer", "Basic")})]
+    assert codes == [401, 401, 401, 401]
+    assert (await stranger.get("/api/cases")).headers["www-authenticate"].startswith("Bearer")
+    assert (await script.get("/api/cases")).status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_health_and_preflight_stay_open_with_a_token(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_token", "s3cret-token-for-tests")
-    assert (await client.get("/api/health")).status_code == 200
-    preflight = await client.options(
+async def test_health_and_preflight_need_no_credential(browser):
+    assert (await browser.get("/api/health")).status_code == 200
+    preflight = await browser.options(
         "/api/triage", headers={"Origin": DASHBOARD, "Access-Control-Request-Method": "POST"}
     )
     assert preflight.status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_a_refusal_is_readable_by_the_dashboard(client, monkeypatch):
+async def test_a_refusal_is_readable_by_the_dashboard(browser):
     """CORS sits outside the guards, so the dashboard sees "401", not a network error."""
-    monkeypatch.setattr(settings, "api_token", "s3cret-token-for-tests")
-    response = await client.get("/api/cases", headers={"Origin": DASHBOARD})
+    response = await browser.get("/api/cases", headers={"Origin": DASHBOARD})
     assert response.status_code == 401
     assert response.headers.get("access-control-allow-origin") == DASHBOARD
 
 
 @pytest.mark.asyncio
-async def test_the_audit_log_records_who_was_verified_not_who_was_claimed(client, monkeypatch):
+async def test_the_audit_log_records_who_was_verified_not_who_was_claimed(client):
     """F2: created_by and analyst were written into the audit log as the actor."""
-    monkeypatch.setattr(settings, "api_token", "s3cret-token-for-tests")
-    auth = {"Authorization": "Bearer s3cret-token-for-tests"}
-    await client.post("/api/lists", headers=auth,
-                      json={"value": "8.8.4.4", "list_type": "block", "created_by": "the-ciso"})
-    audit = (await client.get("/api/audit", headers=auth)).json()
-    entry = next(a for a in audit if a["action"] == "list.block.added")
-    assert entry["actor"] == "api-token"
+    await client.post("/api/lists", json={"value": "8.8.4.4", "list_type": "block", "created_by": "the-ciso"})
+    entry = next(a for a in (await client.get("/api/audit")).json() if a["action"] == "list.block.added")
+    assert entry["actor"] == "tester"
     assert entry["detail"]["claimed_by"] == "the-ciso"
 
 

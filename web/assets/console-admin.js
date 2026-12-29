@@ -63,11 +63,22 @@
   const adminOnly = (what) => '<section class="card panel">' +
     emptyState("Only an admin can " + what, "Ask an admin of this workspace.") + "</section>";
 
+  /* Where a workspace is told (backend/app/services/notify.py). */
+  const CHANNELS = {
+    slack: { name: "Slack", hint: "From Slack: Apps, Incoming Webhooks, Add. Sealed, and never shown again." },
+    teams: { name: "Microsoft Teams", hint: "From Teams: the channel's Workflows, “Post to a channel when a webhook request is received”. Sealed, and never shown again." },
+    discord: { name: "Discord", hint: "From Discord: the channel's settings, Integrations, Webhooks. Sealed, and never shown again." },
+    webhook: { name: "A webhook of ours", hint: "Any https address outside this network. It gets JSON. Sealed, and never shown again." },
+    email: { name: "Email", hint: "" }
+  };
+  const levelPick = (attrs, chosen) => '<select class="wb-field sv-select" ' + attrs + ">" + ["critical", "high", "medium", "low", "informational"].map((l) =>
+    '<option value="' + l + '"' + (l === chosen ? " selected" : "") + ">" + l[0].toUpperCase() + l.slice(1) + (l === "critical" ? " only" : " and up") + "</option>").join("") + "</select>";
+
   /* ─────────────────────────────────────────── Settings */
   function settings() {
     return {
       title: "Workspace settings",
-      sub: "Sources and keys, trackers, retention and lists.",
+      sub: "Sources and keys, trackers, who is told, retention and lists.",
       body: () => !isAdmin() ? adminOnly("change the workspace's settings") :
         '<section class="card panel" aria-labelledby="st-prov-h"><div class="panel-head"><h4 id="st-prov-h">Sources</h4></div>' +
           '<p class="wb-hint">A source that is off is never asked. One that needs a key and has none reports skipped, never clean.</p>' +
@@ -77,6 +88,19 @@
           '<div id="st-keys">' + loading + "</div>" + statusLine("st-keys-status") + "</section>" +
         '<section class="card panel sv-gap" aria-labelledby="st-tk-h"><div class="panel-head"><h4 id="st-tk-h">Ticket trackers</h4></div>' +
           '<div id="st-trackers">' + loading + "</div>" + statusLine("st-tk-status") + "</section>" +
+        '<section class="card panel sv-gap" aria-labelledby="st-ch-h"><div class="panel-head"><h4 id="st-ch-h">Telling people</h4></div>' +
+          '<p class="wb-hint">A message when an alert or a case opens. One batch of logs is one message, and a channel hears at most 30 an hour.</p>' +
+          '<div id="st-channels">' + loading + "</div>" +
+          '<form id="st-channel-add" class="sv-grid sv-gap">' +
+            '<div class="sv-field"><label class="label-xs" for="st-ch-kind">Where</label><select class="wb-field sv-select" id="st-ch-kind" name="kind">' +
+              Object.keys(CHANNELS).map((k) => '<option value="' + k + '">' + CHANNELS[k].name + "</option>").join("") + "</select></div>" +
+            field("st-ch-name", "Name", 'type="text" name="name" required maxlength="120" placeholder="SOC on call" autocomplete="off"') +
+            '<div id="st-ch-address">' + field("st-ch-url", "Webhook address", 'type="password" name="url" maxlength="2000" autocomplete="off" spellcheck="false"', CHANNELS.slack.hint) + "</div>" +
+            '<div id="st-ch-signed" hidden>' + field("st-ch-secret", "Signing secret", 'type="password" name="secret" maxlength="200" autocomplete="off"',
+              "Optional. Each body is signed with it: X-IntelPulse-Signature, HMAC-SHA256.") + "</div>" +
+            '<div class="sv-field"><label class="label-xs" for="st-ch-level">Alerts from</label>' + levelPick('id="st-ch-level" name="min_level"', "high") + "</div>" +
+            '<label class="sv-check"><input type="checkbox" name="cases" checked> New cases too</label>' +
+            '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Add</button></div></form>' + statusLine("st-ch-status") + "</section>" +
         '<section class="card panel sv-gap" aria-labelledby="st-ret-h"><div class="panel-head"><h4 id="st-ret-h">Retention</h4></div>' +
           '<form id="st-retention" class="wb-row">' +
             field("st-days", "Days a case's input is kept", 'type="number" name="retention_days" min="1" max="365" required inputmode="numeric"',
@@ -151,6 +175,34 @@
               "</div></form>";
         }
 
+        async function loadChannels() {
+          const box = $("#st-channels", root);
+          try {
+            const answer = await get(view, "/api/notifiers"), rows = objects(answer && answer.notifiers);
+            if (!view.alive) return;
+            CHANNELS.email.hint = answer.email ? "To every member who has confirmed their address." : "This server sends no email yet: its owner sets SMTP up first.";
+            box.innerHTML = rows.length ? table(["Channel", "Alerts from", "Cases", "On", "Last message", "Actions"], rows.map((c) => {
+              const id = whole(c.id), name = esc(c.name);
+              const tick = (what, on, label) => '<label class="sv-switch"><input type="checkbox" data-channel="' + id + '" data-what="' + what + '"' + (on ? " checked" : "") + '><span class="sr-only">' + label + name + "</span></label>";
+              return "<tr>" + cell("Channel", name + '<span class="sv-sub">' + esc((CHANNELS[c.kind] || {}).name || c.kind) + (c.host ? ", " + esc(c.host) : "") + "</span>") +
+                cell("Alerts from", levelPick('data-channel="' + id + '" data-what="min_level" aria-label="Alerts from, for ' + name + '"', c.min_level)) +
+                cell("Cases", tick("cases", c.cases, "Tell about new cases: ")) + cell("On", tick("enabled", c.enabled, "Use ")) +
+                cell("Last message", c.last_error ? '<span class="sv-bad">' + esc(c.last_error) + "</span>" : c.last_ok ? esc(when(c.last_ok)) : "none yet") +
+                cell("Actions", '<div class="sv-controls"><button type="button" class="btn btn-light btn-sm" data-channel-test="' + id + '">Send a test</button>' +
+                  '<button type="button" class="btn btn-light btn-sm" data-channel-remove="' + id + '">Remove</button></div>') + "</tr>";
+            })) : emptyState("Nobody is told yet", "Add a channel below, and a critical alert at night finds someone.");
+          } catch (error) {
+            if (!quiet(view, error)) failed(box, error, loadChannels);
+          }
+        }
+        function drawChannelForm() {
+          const kind = $("#st-ch-kind", root).value, url = $("#st-ch-url", root);
+          $("#st-ch-address label", root).hidden = url.hidden = url.disabled = kind === "email";
+          url.required = kind !== "email";
+          $("#st-ch-url-hint", root).textContent = CHANNELS[kind].hint;
+          $("#st-ch-signed", root).hidden = kind !== "webhook";
+        }
+
         async function loadLists() {
           try {
             const rows = objects(await get(view, "/api/lists"));
@@ -185,6 +237,13 @@
         const changedText = (answer) => (answer && list(answer.changed).length === 0 ? "Nothing changed." : "Saved.");
 
         view.on(root, "change", (event) => {
+          if (event.target.id === "st-ch-kind") { drawChannelForm(); return; }
+          const channel = event.target.closest("[data-channel]");
+          if (channel) {
+            act(view, $("#st-ch-status", root), channel, () => send(view, "/api/notifiers/" + whole(channel.dataset.channel), "PATCH",
+              { [channel.dataset.what]: channel.type === "checkbox" ? channel.checked : channel.value }), () => "Saved.");
+            return;
+          }
           const box = event.target.closest("[data-provider]");
           if (!box) return;
           const name = box.dataset.provider;
@@ -198,6 +257,13 @@
               () => send(view, "/api/settings/providers/" + encodeURIComponent(test.dataset.test) + "/test", "POST"),
               (a) => text(a && a.provider) + " answered " + text(a && a.status) + (a && a.error ? ": " + text(a.error) : "") +
                 (a && a.latency_ms ? " in " + whole(a.latency_ms) + " ms" : "") + ".");
+            return;
+          }
+          const tryOut = event.target.closest("[data-channel-test]"), gone = event.target.closest("[data-channel-remove]");
+          if (tryOut || gone) {
+            const button = tryOut || gone, where = "/api/notifiers/" + whole(tryOut ? tryOut.dataset.channelTest : gone.dataset.channelRemove);
+            act(view, $("#st-ch-status", root), button, () => (tryOut ? send(view, where + "/test", "POST") : send(view, where, "DELETE")),
+              (a) => { loadChannels(); return gone ? "Channel removed." : a && a.arrived ? "It arrived." : "It did not arrive: " + text(a && a.error) + "."; });
             return;
           }
           const remove = event.target.closest("[data-key-remove]");
@@ -238,6 +304,11 @@
             act(view, $("#st-ret-status", root), submit, () => patch({ retention_days: whole(form.elements.retention_days.value),
               event_retention_days: whole(form.elements.event_retention_days.value) }),
               (answer) => changedText(answer));
+          } else if (form.id === "st-channel-add") {
+            const values = fields(form);
+            act(view, $("#st-ch-status", root), submit, () => send(view, "/api/notifiers", "POST", { kind: values.kind, name: values.name, url: values.url || "",
+              secret: values.kind === "webhook" ? values.secret || "" : "", min_level: values.min_level, cases: form.elements.cases.checked }),
+              () => { form.reset(); drawChannelForm(); loadChannels(); return "Added. Send it a test."; });
           } else if (form.id === "st-list-add") {
             const values = fields(form);
             act(view, $("#st-lists-status", root), submit,
@@ -246,6 +317,7 @@
           }
         });
         load();
+        loadChannels().then(() => { if (view.alive) drawChannelForm(); });
         loadLists();
         return () => view.end();
       }

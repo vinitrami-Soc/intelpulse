@@ -56,8 +56,6 @@ else
     echo "ENCRYPTION_KEY=$(random_b64)"
     echo "POSTGRES_PASSWORD=$(random_hex)"
     echo "PUBLIC_URL=$public_url"
-    echo "# no shared 1.x token: scripts use API tokens made in the console"
-    echo "API_TOKEN="
     if [ -n "$token" ]; then
       echo "COMPOSE_PROFILES=tunnel"
       echo "# Cloudflare names the client in CF-Connecting-IP; the app is published on 127.0.0.1 only"

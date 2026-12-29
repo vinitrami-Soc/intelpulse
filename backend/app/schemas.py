@@ -186,6 +186,8 @@ class CaseSummary(BaseModel):
     held: bool = False
     input_deleted_at: str | None = None
     created_by: int | None = None
+    # the verdict of its indicators, or the severity of what opened it when that is higher (v3)
+    priority: str = "informational"
 
 
 class CaseUpdate(BaseModel):

@@ -2,7 +2,7 @@
 provider quota.
 
 On top of the per-address buckets every request already passes: each caller (a
-person, a token, the 1.x token) runs at most RATE_LIMIT_USER_TRIAGE triages a
+person or a token) runs at most RATE_LIMIT_USER_TRIAGE triages a
 minute, and each workspace at most the owner's daily budget of triages and pushed
 alerts (500 until the owner sets another). In-process, like the address buckets:
 one API container is the deployment this targets.
@@ -24,12 +24,8 @@ DAY = 86_400
 
 
 def caller_key(actor: Actor) -> str:
-    """One bucket for each person, each token, and the 1.x token: never shared across workspaces."""
-    if actor.via == "session":
-        return f"triage-user:{actor.user_id}"
-    if actor.via == "token":
-        return f"triage-token:{actor.token_id}"
-    return f"triage-legacy:{actor.workspace_id}"
+    """One bucket for each person and each token: never shared across workspaces."""
+    return f"triage-user:{actor.user_id}" if actor.via == "session" else f"triage-token:{actor.token_id}"
 
 
 async def spend_triage(actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> None:

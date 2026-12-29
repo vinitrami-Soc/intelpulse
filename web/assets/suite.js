@@ -424,8 +424,8 @@
   };
   const SERVER_ONLY = new Set(["settings", "team", "tokens", "audit", "profile", "server"]);
   const PANES = new Map([
-    ...["dashboard", "alerts", "search", "detections", "entities", "logs"].map((name) => [name, siemPane(name)]),
-    ["cases", apiView("cases")], ["indicators", apiView("indicators")],
+    ...["dashboard", "alerts", "cases", "search", "detections", "entities", "logs"].map((name) => [name, siemPane(name)]),
+    ["indicators", apiView("indicators")],
     ["campaigns", apiView("campaigns", () => interactivePane("graph"))],
     ["workbench", () => interactivePane("workbench")],
     ["sources", apiView("sources", () => ({ title: "Intelligence sources", sub: "The weight and the authority behind every verdict.", body: sourcesMarkup, wire: true }))],

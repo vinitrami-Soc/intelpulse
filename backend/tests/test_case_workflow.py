@@ -106,12 +106,11 @@ async def test_every_change_is_audited_with_before_and_after(team):
     assert record["detail"]["assignee_id"] == {"from": None, "to": bea_id}
 
 
-async def test_only_a_person_moves_a_case(team, people, client):
+async def test_only_a_person_moves_a_case(team, people):
     owner, _bea, _ = team
     case_id = await _case(owner)
     script = await people.token(owner, "triage")
     assert (await script.patch(f"/api/cases/{case_id}", json={"status": "in_progress"})).status_code == 403
-    assert (await client.patch(f"/api/cases/{case_id}", json={"status": "in_progress"})).status_code == 403
 
 
 async def test_another_workspace_cannot_move_it(team, people):

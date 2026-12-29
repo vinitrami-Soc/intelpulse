@@ -79,7 +79,7 @@ async def read(db: AsyncSession, case_id: str) -> dict[str, Any] | None:
 
 def may_read_raw(actor, case: Case) -> bool:
     """The paste itself (spec 5.6): an analyst reads their own cases', an admin any; a script with a
-    token, and the 1.x token, read what they could before."""
+    token that reads, any."""
     if actor.via != "session":
         return True
     return actor.is_admin or (case.created_by is not None and case.created_by == actor.user_id)

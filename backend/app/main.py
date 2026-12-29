@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -29,6 +30,7 @@ from .routers import (
     intel,
     invites,
     lists,
+    notifiers,
     profile,
     server,
     siem,
@@ -44,7 +46,7 @@ from .security import (
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
 )
-from .services import workspace_settings
+from .services import notify, workspace_settings
 from .web import ConsoleFiles
 
 configure_logging(settings.log_level, json_logs=settings.json_logs)
@@ -96,11 +98,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             "CORS_ORIGINS is '*': any page in any browser can call this API and "
             "the cross-origin write guard is off — list the dashboard's origin instead"
         )
-    if settings.api_token:
-        logger.warning(
-            "API_TOKEN (IntelPulse 1.x) is set: it still works for the endpoints 1.x had, "
-            "but it is deprecated; create scoped API tokens instead"
-        )
+    if os.environ.get("API_TOKEN"):
+        logger.warning("API_TOKEN (IntelPulse 1.x) is set and does nothing since 3.0: "
+                       "scripts that send it get 401, and need an API token made in the console")
     # The code itself stays out of the log: logs travel, and whoever enters it first owns the server.
     async with session_scope() as db:
         if await accounts.needs_setup(db):
@@ -108,6 +108,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 "no one has an account yet: run `python -m app.cli setup-code` for the one-time "
                 "setup code, then open the console and enter it"
             )
+    notify.at_once = True
     yield
     await cache.close()
 
@@ -183,7 +184,7 @@ def create_app() -> FastAPI:
     # Everything else needs a verified caller. Each route also names the actor it acts
     # for; this router-wide check is the backstop that makes a forgotten one a 401, not a leak.
     signed_in = [Depends(require_actor)]
-    for module in (triage, alerts, cases, lists, intel, tokens, settings_router, team, profile, views, server, invites, siem):
+    for module in (triage, alerts, cases, lists, intel, tokens, settings_router, team, profile, views, server, invites, siem, notifiers):
         app.include_router(module.router, prefix="/api", responses=refusals, dependencies=signed_in)
 
     if settings.web_dir is not None and (settings.web_dir / "index.html").is_file():

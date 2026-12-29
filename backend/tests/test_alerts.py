@@ -301,11 +301,10 @@ async def test_a_tracker_that_is_not_configured_does_not_lose_the_case(client, m
 
 
 @pytest.mark.asyncio
-async def test_pushing_needs_the_api_token_when_one_is_set(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_token", "s3cret-token")
-    assert (await client.post("/api/alerts", json=incident())).status_code == 401
-    ok = await client.post("/api/alerts", json=incident(), headers={"Authorization": "Bearer s3cret-token"})
-    assert ok.status_code == 201
+async def test_pushing_needs_a_token_that_may(client, people):
+    assert (await people._client().post("/api/alerts", json=incident())).status_code == 401
+    assert (await (await people.token(client, "read")).post("/api/alerts", json=incident())).status_code == 403
+    assert (await (await people.token(client, "ingest")).post("/api/alerts", json=incident())).status_code == 201
 
 
 @pytest.mark.asyncio

@@ -63,9 +63,8 @@ the server still needs setup.
 | `triage` | `read`, plus `POST /api/extract`, `/api/triage`, `/api/triage/upload` and `/api/triage/report` |
 | `ingest` | `POST /api/alerts` only (DwellWatch, a SIEM) |
 
-**The 1.x `API_TOKEN`** still works for the endpoints 1.x had, in the original organization, with
-the access it had; it reaches none of the new account and token endpoints. It is deprecated, logged
-on each use, and goes in v3: move scripts to API tokens.
+**The shared `API_TOKEN` of 1.x** is gone in 3.0. A script that still sends it gets `401`: make it an
+API token.
 
 **Roles.** An analyst triages, reads every case of the workspace and creates tickets; changing the
 allow and block lists and deleting a case take an admin. Only the owner refreshes the shared feeds
@@ -288,7 +287,7 @@ ransomware incidents here.
   ticket lists those actions as `alert_containment`.
 * A tracker that is not configured, or that refuses the issue, does not lose the case: the answer is
   still `201`, with the reason in `ticket_error`.
-* Pushes share the `triage` rate-limit bucket. A sender needs an `ingest` token (or the 1.x `API_TOKEN`).
+* Pushes share the `triage` rate-limit bucket. A sender needs an `ingest` token.
 
 ```bash
 curl -s -X POST localhost:8000/api/alerts -H 'Content-Type: application/json' -d '{
@@ -411,7 +410,7 @@ Any other name is a field as the event has it, ECS or the source's own (`aws.use
 **What a case was made from** (tier 1, spec 6.3) is kept sealed apart from the case: the paste or the
 uploaded file's text, and a pushed alert's description and evidence text. `GET /api/cases/{id}`
 returns the paste as `raw_input` to the analyst who made the case and to an admin (and to API tokens
-and the 1.x `API_TOKEN`, which read what they could before); any other member gets `null` and the
+that read); any other member gets `null` and the
 rest of the case. A pushed alert's description and evidence are shown to every member, since the
 team works the case from them. Once the input is deleted, `input_deleted_at` says when, and the
 report says it was deleted under the retention policy instead of quoting the evidence.
@@ -422,7 +421,8 @@ default) is deleted unless the case is held, the case is marked `input_deleted_a
 `retention.swept` audit record per workspace gives the count. Holding, releasing and deleting are
 audited (`case.held`, `case.released`, `case.input_deleted` with the input's SHA-256).
 
-Each row also carries `held`, `input_deleted_at`, `created_by` (a member's id), `status`, `assignee` (`id`, `username`, `display_name` or `null`),
+Each row also carries `priority` (the verdict of its indicators, or the severity of what opened it
+when that is higher; filter with `priority`, order with `sort=priority`), `held`, `input_deleted_at`, `created_by` (a member's id), `status`, `assignee` (`id`, `username`, `display_name` or `null`),
 `closed_reason`, `closed_at` and `ticket_count`; a 1.x client reads the fields it always did.
 
 ### The case workflow
@@ -437,16 +437,51 @@ curl -s -X PATCH localhost:8000/api/cases/$CASE -b cookies.txt -H "X-CSRF-Token:
 * `status`: `new`, `in_progress` or `closed`. Closing needs `closed_reason` (`true_positive`,
   `false_positive`, `benign`, `duplicate`) and stamps `closed_at`; reopening clears both.
 * `assignee_id`: a member of the case's workspace who can still sign in, or `null` to unassign.
-* Any member, analyst or admin, may move a case; API tokens and the 1.x `API_TOKEN` may not.
+* Closing a case closes the alerts it is about, with the same reason.
+* Any member, analyst or admin, may move a case; API tokens may not.
   Every change is audited as `case.updated` with what each field was and became.
 * A ticket raised for the case (`POST /api/cases/{id}/ticket`, or `ticket` on a pushed alert) is
   kept with it and listed under `tickets`.
 
+### What a case holds
+
+`GET /api/cases/{id}` also answers with `alerts` (this workspace's own alerts it is about, oldest
+first), `notes`, `timeline` (each change with who made it and when, from the audit log) and
+`ticket_sinks` (the trackers it could be raised in).
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/api/alerts/{alert_id}/case` | Open a case from an alert. With `{"case_id": "..."}` the alert joins that case instead, which becomes as urgent as the worst of its alerts; `409` when that case is closed |
+| `POST` | `/api/cases/{id}/notes` | `{"text": "..."}`, up to 8,000 characters. Sealed on the server, like the case's input |
+| `PATCH` | `/api/cases/{id}/notes/{note_id}` | The note's author only |
+| `DELETE` | `/api/cases/{id}/notes/{note_id}` | The author, or an admin. Audited |
+| `GET` | `/api/cases/{id}/stix` | The case as a STIX 2.1 bundle (`application/stix+json;version=2.1`), for MISP, OpenCTI and others: indicators with patterns and confidence, malware families, ATT&CK techniques, vulnerabilities, and a grouping that holds them. The same case gives the same ids, so importing it again updates it. A `read` token reaches it |
+
+## Telling people
+
+An admin says who hears about new alerts and cases. A message is written down with the alert and sent
+after it, so a slow channel holds nothing up; what is not taken is tried again for about an hour. One
+batch of logs makes one message, and a channel hears at most 30 an hour.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/notifiers` | The channels, without their addresses (only the host), with `last_ok` and `last_error`; and `email`: whether this server can send any |
+| `POST` | `/api/notifiers` | `kind` (`slack`, `teams`, `discord`, `webhook` or `email`), `name`, `url`, `min_level` (`high`), `cases` (`true`), and for a webhook an optional `secret`. At most 20 |
+| `PATCH` | `/api/notifiers/{id}` | `enabled`, `min_level`, `cases` |
+| `DELETE` | `/api/notifiers/{id}` | |
+| `POST` | `/api/notifiers/{id}/test` | Sends a test message now: `{"arrived": false, "error": "it answered 404"}` |
+
+* Slack, Teams and Discord addresses must be those services' own hosts. A webhook may be any `https`
+  address that is not inside the server's network; redirects are not followed.
+* Email goes to the members who have confirmed their address.
+* A webhook gets JSON: `event` (`alert.opened`, `case.opened` or `test`), `workspace`, `title`, `link`
+  and `alerts` or `cases`. With a `secret`, `X-IntelPulse-Signature` is `sha256=` and the HMAC-SHA256
+  of the body.
+
 ## The console's views
 
 What each console view draws (spec 9.2), read from the caller's workspace only. Any caller that
-reads reaches them: a session of any role, an API token with the `read` or `triage` scope, and the
-1.x `API_TOKEN` (in the default organization). Each view scans a bounded window, newest first, and
+reads reaches them: a session of any role, or an API token with the `read` or `triage` scope. Each view scans a bounded window, newest first, and
 says so with `truncated` when there was more.
 
 | Method | Path | Returns |
@@ -510,8 +545,7 @@ slowed down. Only each link's SHA-256 is stored. Without email the forgot route 
 
 ## Server settings
 
-The server's own settings are the owner's alone (a signed-in owner; no API token, and not the 1.x
-`API_TOKEN`). They hold nothing of any workspace's cases.
+The server's own settings are the owner's alone (signed in; no API token). They hold nothing of any workspace's cases.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -598,7 +632,7 @@ everyone:
 
 | Budget | Default | Refused with |
 | --- | --- | --- |
-| Each person, each API token, and the 1.x `API_TOKEN` | `RATE_LIMIT_USER_TRIAGE` (30) a minute | `429`, `"error": "user_rate"` |
+| Each person and each API token | `RATE_LIMIT_USER_TRIAGE` (30) a minute | `429`, `"error": "user_rate"` |
 | Each workspace: triages and pushed alerts together | the owner's `triage_daily_budget` (500) in 24 hours | `429`, `"error": "workspace_budget"` |
 
 Both answer with `Retry-After`. A call refused before it is counted (no session or token, a scope

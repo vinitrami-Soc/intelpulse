@@ -30,8 +30,8 @@ Since v2 every caller is someone: a person signed in (argon2id passwords,
 sessions stored only as SHA-256, CSRF tokens on writes), or a script with an API
 token scoped to `read`, `triage` or `ingest`. Every person and token belongs to
 one workspace, as admin or analyst, and sees only that workspace's data. The
-1.x shared `API_TOKEN` still reaches the endpoints 1.x had, in the original
-organization, and is deprecated. Single sign-on (OIDC) is not built yet.
+shared `API_TOKEN` of 1.x was removed in 3.0. Single sign-on (OIDC) is not
+built yet.
 
 ---
 
@@ -82,7 +82,7 @@ organization, and is deprecated. Single sign-on (OIDC) is not built yet.
   It is sealed in the database and never logged: whoever enters it first owns
   the server.
 * **Audit actors are verified, not claimed.** The actor is what the server
-  verified (a username, `token:<name>`, or `api-token` for the 1.x token); a
+  verified (a username or `token:<name>`; records from before 3.0 may say `api-token`); a
   name typed into `analyst` or `created_by` is kept as `claimed_by`.
 
 *Tests:* a foreign page's list write and multipart upload, a look-alike
@@ -247,7 +247,7 @@ whenever it sees it.
 
 JSON lines with request id, client address, method, path, status and duration,
 so the output ships into the SIEM this tool feeds. A masking filter redacts
-configured secret values (including `API_TOKEN` and the Jira and ServiceNow
+configured secret values (including the Jira and ServiceNow
 credentials) and anything shaped like a credential (`key=`,
 `api_key:`, `Authorization: Bearer`, a password inside a Postgres URL) in the
 message, the arguments and the exception text.

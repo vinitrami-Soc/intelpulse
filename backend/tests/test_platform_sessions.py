@@ -1,6 +1,7 @@
 """Setup, signing in and out, CSRF, the login throttle, and who reaches which route."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -10,7 +11,9 @@ from sqlalchemy import select, update
 from app.config import settings
 from app.db import session_scope
 from app.main import app
-from app.models import DEFAULT_WORKSPACE_ID, LoginSession, User, Workspace, utcnow
+from app.models import DEFAULT_WORKSPACE_ID, ApiToken, LoginSession, User, Workspace, utcnow
+from app.platform import auth
+from app.platform.deps import SESSION_COOKIE
 
 from .conftest import PASSWORD
 
@@ -136,6 +139,39 @@ async def test_an_idle_session_expires(people):
     assert (await owner.get("/api/session")).json()["user"] is None
 
 
+async def _seen_long_ago() -> None:
+    async with session_scope() as db:
+        await db.execute(update(LoginSession).values(last_seen_at=utcnow() - timedelta(minutes=5)))
+
+
+async def test_signing_out_while_a_read_is_running_breaks_nothing(people):
+    """The read had the session in its hands, and wrote "last seen" to a row that was gone: a 500."""
+    owner = await people.set_up()
+    await _seen_long_ago()
+    async with session_scope() as reading:
+        assert await auth.find_session(reading, owner.cookies[SESSION_COOKIE]) is not None
+        assert (await owner.delete("/api/session")).status_code == 204
+        await reading.execute(select(User))
+    assert (await owner.get("/api/cases")).status_code == 401
+
+
+async def test_requests_of_one_person_or_one_token_do_not_wait_for_each_other(people):
+    """Postgres holds an updated row until the transaction ends. A slow search held up everything else."""
+    owner = await people.set_up()
+    script = await people.token(owner, "ingest")
+    bearer = script.headers["Authorization"].removeprefix("Bearer ")
+    await _seen_long_ago()
+    async with session_scope() as slow, session_scope() as quick:
+        for find, credential in ((auth.find_session, owner.cookies[SESSION_COOKIE]), (auth.find_token, bearer)):
+            assert await find(slow, credential) is not None
+            await slow.execute(select(User))
+            assert await asyncio.wait_for(find(quick, credential), 3) is not None
+    async with session_scope() as db:
+        (seen,) = (await db.execute(select(LoginSession.last_seen_at))).scalars()
+        assert utcnow() - auth._aware(seen) < timedelta(minutes=1)
+        assert (await db.execute(select(ApiToken.last_used_at))).scalar_one() is not None
+
+
 async def test_a_disabled_account_is_signed_out(people):
     owner = await people.set_up()
     await people.member("bea")
@@ -192,7 +228,8 @@ PUBLIC = {("GET", "/api/health"), ("GET", "/api/scoring/model"), ("GET", "/api/s
           ("POST", "/api/password/reset"), ("POST", "/api/email/confirm")}
 SAMPLE_IDS = {"{case_id}": "00000000-0000-0000-0000-000000000000", "{entry_id}": "1", "{token_id}": "1",
               "{feed}": "cisa-kev", "{cve_id}": "CVE-2024-3400", "{name}": "otx", "{user_id}": "1",
-              "{invite_id}": "1", "{alert_id}": "1", "{event_id}": "1", "{rule_id}": "win_run_key", "{search_id}": "1"}
+              "{invite_id}": "1", "{alert_id}": "1", "{event_id}": "1", "{rule_id}": "win_run_key", "{search_id}": "1",
+              "{note_id}": "1", "{notifier_id}": "1"}
 
 
 def _api_routes() -> list[tuple[str, str]]:

@@ -12,12 +12,14 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..db import session_scope
 from ..models import (
     DEFAULT_WORKSPACE_ID,
     ApiToken,
@@ -46,8 +48,8 @@ class Actor:
     """Who a request is, as far as the server can verify."""
 
     workspace_id: int
-    via: str             # "session", "token" or "legacy"
-    scope: str           # "full" for a session or the legacy token, else the token's scope
+    via: str             # "session" or "token"
+    scope: str           # "full" for a session, else the token's scope
     label: str           # how the audit log names this actor
     user_id: int | None = None
     username: str = ""
@@ -139,6 +141,17 @@ async def open_session(db: AsyncSession, user: User) -> tuple[str, LoginSession]
     return cookie, row
 
 
+# How exactly "last seen" is known. Written on every request, in that request's transaction, it held the
+# row until the request ended: on Postgres one person's requests waited for each other, and so did every
+# sender that shared an API token. Signing out while a read ran was a 500, for the row had gone.
+SEEN_EVERY = timedelta(minutes=1)
+
+
+async def _seen(table: type[LoginSession] | type[ApiToken], key: Any, **when: datetime) -> None:
+    async with session_scope() as own:
+        await own.execute(update(table).where(table.id == key).values(**when))
+
+
 async def find_session(db: AsyncSession, cookie: str) -> Actor | None:
     row = await db.get(LoginSession, digest(cookie))
     if row is None:
@@ -153,7 +166,8 @@ async def find_session(db: AsyncSession, cookie: str) -> Actor | None:
         await db.delete(row)
         await db.flush()
         return None
-    row.last_seen_at = now
+    if now - _aware(row.last_seen_at) > SEEN_EVERY:
+        await _seen(LoginSession, row.id, last_seen_at=now)
     return Actor(
         workspace_id=user.workspace_id, via="session", scope="full", label=user.username,
         user_id=user.id, username=user.username, role=user.role, owner=user.owner,
@@ -200,7 +214,9 @@ async def find_token(db: AsyncSession, value: str) -> Actor | None:
         return None
     if row.expires_at is not None and utcnow() >= _aware(row.expires_at):
         return None
-    row.last_used_at = utcnow()
+    now = utcnow()
+    if row.last_used_at is None or now - _aware(row.last_used_at) > SEEN_EVERY:
+        await _seen(ApiToken, row.id, last_used_at=now)
     return Actor(workspace_id=row.workspace_id, via="token", scope=row.scope, label=f"token:{row.name}",
                  token_id=row.id)
 

@@ -44,6 +44,8 @@ celery_app.conf.update(
         "retention-hourly": {"task": "intelpulse.retention_sweep", "schedule": crontab(minute=51)},
         # a log source that has stopped is an alert of its own: nothing else would notice
         "quiet-sources": {"task": "intelpulse.quiet_sources", "schedule": crontab(minute="*/15")},
+        # what the server could not send at once, and what the worker's own alerts have to say
+        "notices-minute": {"task": "intelpulse.notices", "schedule": 60.0},
         # GET /healthz reads it: beat scheduled it, a worker ran it, the database took it
         "heartbeat-minute": {"task": "intelpulse.heartbeat", "schedule": 60.0},
     },
@@ -84,6 +86,12 @@ async def _quiet() -> int:
     return await logs.raise_quiet_sources()
 
 
+async def _notices() -> int:
+    from .services import notify
+
+    return await notify.deliver()
+
+
 async def _heartbeat() -> None:
     from .db import session_scope
     from .routers.healthz import record_heartbeat
@@ -100,6 +108,11 @@ def heartbeat_task() -> None:
 @celery_app.task(name="intelpulse.retention_sweep")
 def retention_sweep_task() -> int:
     return _run(_sweep())
+
+
+@celery_app.task(name="intelpulse.notices")
+def notices_task() -> int:
+    return _run(_notices())
 
 
 @celery_app.task(name="intelpulse.quiet_sources")

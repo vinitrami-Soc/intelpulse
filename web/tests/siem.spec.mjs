@@ -52,6 +52,16 @@ async function overview() {
   await page.focus("#ov-alerts .ch-plot");
   for (let i = 0; i < 60 && await page.$eval("#ov-alerts .ch-tip", (t) => t.hidden || /Nothing/.test(t.textContent)); i++) await page.keyboard.press("ArrowRight");
   check("a chart is read with the arrow keys", /\d/.test(await text(page, "#ov-alerts .ch-tip em")), await text(page, "#ov-alerts .ch-tip"));
+  /* the pane draws itself again when an alert arrives: the reader stays where they were */
+  const again = async (sel) => {
+    await page.evaluate((s) => { document.querySelector(s).classList.add("stale"); window.dispatchEvent(new CustomEvent("intelpulse:events", { detail: { alerts: [1], attack: null } })); }, sel);
+    return until(page, (s) => !document.querySelector(s + ".stale"), sel);
+  };
+  const readOut = await text(page, "#ov-alerts .ch-tip b");
+  check("and keeps its place when the pane draws itself again", await again("#ov-alerts .ch-plot") && await page.evaluate(() => document.activeElement.matches("#ov-alerts .ch-plot")) && await text(page, "#ov-alerts .ch-tip b") === readOut, readOut);
+  await page.focus("#ov-queue li:nth-child(2) a");
+  const on = await page.evaluate(() => document.activeElement.getAttribute("href"));
+  check("so does a link someone is on", await again("#ov-queue li:nth-child(2) a") && await page.evaluate(() => document.activeElement.getAttribute("href")) === on, on);
   await page.selectOption("#c-range", "72");
   check("the time range changes every figure", await until(page, (before) => { const v = document.querySelectorAll("#ov-kpis .val")[1]; return v && v.textContent.trim() !== before; }, shown[1]));
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -95,7 +105,7 @@ async function alerts() {
   await page.evaluate(() => window.IntelPulseDemo.live(false));
   await visit(page, "alerts");
   await page.waitForSelector(".al-pick input");
-  await page.$$eval(".al-pick input", (boxes) => boxes.slice(0, 3).forEach((b) => b.click()));
+  await page.evaluate(() => [...document.querySelectorAll(".al-pick input")].slice(0, 3).forEach((b) => b.click()));
   const total = (await api(page, "/api/alerts?status=active&limit=1")).total;
   await page.selectOption("[data-bulk-close]", "benign");
   await until(page, () => document.querySelector("#al-bulk").hidden);
@@ -105,11 +115,34 @@ async function alerts() {
   await visit(page, "alerts/" + open_.id);
   await until(page, (id) => document.querySelector("#sp-detail").dataset.id === String(id), open_.id);
   await page.click("[data-case]");
-  await page.waitForSelector('.dt-acts a[href*="#/console/cases"]');
-  await page.click('.dt-acts a[href*="#/console/cases"]');
-  check("an alert opens a case, and the link finds it", await until(page, (t) => [...document.querySelectorAll("#sv-cases tbody tr")].some((r) => r.textContent.includes(t)), open_.title), open_.title);
-  const [file] = await Promise.all([page.waitForEvent("download"), page.click("[data-report]")]);
+  await page.waitForSelector(".acts");
+  check("an alert opens its case", await until(page, (title) => /console\/cases\/[\w-]+$/.test(location.hash) && document.querySelector(".dt-head h4").textContent === title && document.querySelector(".story a").textContent === title, open_.title), open_.title);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click('[data-file="report"]')]);
   check("a case's report downloads", /^case-.+\.md$/.test(file.suggestedFilename()), file.suggestedFilename());
+  const [bundle] = await Promise.all([page.waitForEvent("download"), page.click('[data-file="stix"]')]);
+  const stix = JSON.parse(await (await bundle.createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString()));
+  check("and as STIX 2.1, whole", stix.type === "bundle" && stix.objects.at(-1).object_refs.every((id) => stix.objects.some((o) => o.id === id)), stix.objects.map((o) => o.type).join(", "));
+
+  /* a second alert of the same story joins the case, and closes with it */
+  const id = (await hash(page)).split("/").pop(), second = (await api(page, "/api/alerts?status=active&limit=50")).alerts.find((a) => !a.case_id);
+  await api(page, "/api/alerts/" + second.id + "/case", { method: "POST", body: JSON.stringify({ case_id: id }) });
+  await page.fill("#cs-note", "Two alerts, one story.");
+  await page.keyboard.press("Control+Enter");
+  check("a note is kept, by the keyboard", await until(page, () => [...document.querySelectorAll(".note-text")].some((n) => n.textContent === "Two alerts, one story.")));
+  check("another alert joins the case", await until(page, () => document.querySelectorAll(".story li").length === 2) && /added the alert/.test(await text(page, ".acts")));
+  await page.click(".note [data-edit]");
+  await page.fill(".note textarea", "Two alerts, one person.");
+  await page.click(".note [type=submit]");
+  check("a note is changed by its author", await until(page, () => document.querySelector(".note-text")?.textContent === "Two alerts, one person."));
+  await page.selectOption("[data-close]", "true_positive");
+  await until(page, () => /Closed, true positive/.test(document.querySelector(".dt-line").textContent));
+  const after = await Promise.all([open_.id, second.id].map((n) => api(page, "/api/alerts/" + n)));
+  check("closing the case closes its alerts the same way", after.every((a) => a.status === "closed" && a.verdict === "true_positive"), after.map((a) => a.status).join(", "));
+  await visit(page, "cases?status=all");
+  await page.waitForSelector(".split-list .al");
+  const order = await page.$$eval(".split-list .al .wb-badge", (all) => all.map((b) => b.classList[1]));
+  const rank = ["critical", "high", "medium", "low", "informational"], ranks = order.map((o) => rank.indexOf(o));
+  check("the most urgent case is first", ranks.length >= 4 && ranks.every((r, i) => r >= 0 && (!i || r >= ranks[i - 1])), order.join(", "));
   await page.context().close();
 }
 
@@ -122,14 +155,18 @@ async function search() {
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Tab");
   check("the search box finishes a value it has seen", /^user:j\.okafor\s*$/.test(await page.inputValue("#q-in")), await page.inputValue("#q-in"));
+  await page.evaluate(() => { document.querySelector("#q-out").firstElementChild.dataset.old = ""; });
   await page.keyboard.press("Enter");
   check("Enter runs it, and the search is in the address", await until(page, () => /q=user/.test(location.hash)));
-  await page.waitForSelector('.facets [data-only="event.dataset"]');
-  // read and clicked in one step: the answer to Enter may still take the place of the list before it
-  const wanted = await page.$eval('.facets [data-only="event.dataset"]', (b) => { b.click(); return b.dataset.value; });
+  /* the list of the search before is there until this one's answer takes its place */
+  await until(page, () => !document.querySelector("#q-out [data-old]") && document.querySelector('.facets [data-only="event.dataset"]'));
+  /* Found, read and clicked in one evaluate. The answer to Enter takes the place of the list before it,
+     and $eval looks for the button in one step and calls the function in another: the click could land
+     on a button that had just been taken away. */
+  const wanted = await page.evaluate(() => { const b = document.querySelector('.facets [data-only="event.dataset"]'); b.click(); return b.dataset.value; });
   await until(page, () => /event\.dataset/.test(document.querySelector("#q-in").value));
   await until(page, (d) => [...document.querySelectorAll(".ev-src")].length > 0 && [...document.querySelectorAll(".ev-src")].every((s) => s.textContent === d), wanted);
-  check("a common value narrows it", await page.$$eval(".ev-src", (all, d) => all.length > 0 && all.every((s) => s.textContent === d), wanted), await page.inputValue("#q-in"));
+  check("a common value narrows it", await page.$$eval(".ev-src", (all, d) => all.length > 0 && all.every((s) => s.textContent === d), wanted), wanted + " in " + await page.inputValue("#q-in") + " at " + await hash(page));
   await page.click(".ev summary");
   await page.hover(".ev[open] .ev-fields > div");
   await page.click(".ev[open] [data-not]");
@@ -301,7 +338,7 @@ async function controls() {
         const el = window.__list()[index];
         if (!el) return "";
         const kind = [el.tagName, el.className, Object.keys(el.dataset).join()].join("|");        /* one of each kind is enough */
-        if (window.__kinds.has(kind) || el.target === "_blank" || el.hasAttribute("aria-current") || el.dataset.export) return "";      /* an export is a file: checked below */
+        if (window.__kinds.has(kind) || el.target === "_blank" || el.hasAttribute("aria-current") || el.dataset.export || el.dataset.file || el.getAttribute("href") === location.hash) return "";      /* a file is checked elsewhere; a link to here has nowhere to go */
         window.__kinds.add(kind);
         el.scrollIntoView({ block: "center", behavior: "instant" });
         const box = el.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
@@ -311,11 +348,11 @@ async function controls() {
         const watch = new MutationObserver((r) => { changed += r.length; });
         watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
         const typed = () => [...document.querySelectorAll("#console-body textarea, #console-body input")].map((f) => f.value).join("|");
-        const before = location.hash, was = typed();
+        const before = location.hash, was = typed(), focus = document.activeElement;
         el.click();
         await new Promise((r) => setTimeout(r, 90));
         watch.disconnect();
-        const answered = changed > 0 || location.hash !== before || typed() !== was;
+        const answered = changed > 0 || location.hash !== before || typed() !== was || (document.activeElement !== focus && document.activeElement.matches("input, textarea"));      /* a form that lacks something goes to the field */
         if (location.hash !== before) { location.hash = "#/console/" + home; await new Promise((r) => setTimeout(r, 260)); }
         return (answered ? "+" : "-") + name;
       }, [i, pane]);

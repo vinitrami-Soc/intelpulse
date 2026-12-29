@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..db import get_session
 from ..models import LogEvent, SavedSearch
-from ..platform import audit, auth, server_settings
+from ..platform import audit, auth, scope, server_settings
 from ..platform.auth import Actor
 from ..platform.budget import spend_triage
 from ..platform.deps import require_actor, require_member, require_session_admin, token_allows
@@ -303,10 +303,20 @@ async def update_alert(alert_id: int, body: AlertUpdate, actor: Actor = Depends(
     return await queue.detail(db, actor.workspace_id, alert_id)
 
 
+class CaseFor(BaseModel):
+    case_id: str = Field("", max_length=36, description="an open case to add the alert to, instead of a new one")
+
+
 @router.post("/alerts/{alert_id}/case", status_code=201, dependencies=[Depends(spend_triage)])
-async def open_alert_case(alert_id: int, actor: Actor = Depends(require_member), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    """Open a case from an alert: its indicators are looked up and scored, and the ticket is written."""
+async def open_alert_case(alert_id: int, body: CaseFor | None = None, actor: Actor = Depends(require_member),
+                          db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Open a case from an alert: its indicators are looked up and scored, and the ticket is written.
+    With `case_id`, the alert joins that case."""
     alert = await queue.get(db, actor.workspace_id, alert_id)
+    if body and body.case_id:
+        case = await scope.case_in(db, actor, body.case_id)
+        await queue.join_case(db, actor, alert, case)
+        return {"case_id": case.id, "verdict": case.verdict, "score": case.max_score, "duplicate": True}
     found = await queue.detail(db, actor.workspace_id, alert_id)
     rule = (await detections.ruleset(db, actor.workspace_id)).rules.get(alert.rule_id, {})
     techniques = [t for t in alert.techniques if t in attack.TECHNIQUES]
