@@ -1,4 +1,4 @@
-.PHONY: help install keys dev test test-web test-ui test-server lint audit artifact feeds seed up down logs clean
+.PHONY: help install keys dev test test-web test-ui test-server lint audit content artifact feeds seed up down logs clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -19,7 +19,7 @@ dev: ## run the API with reload on :8000
 	cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
 
 test: ## run the test suite
-	cd backend && .venv/bin/pytest -q
+	cd backend && .venv/bin/pytest -q -n auto --dist loadfile
 
 test-web: ## engine parity + design-system guards (needs node >= 18)
 	node --test web/tests/*.test.mjs
@@ -41,10 +41,13 @@ test-server: ## the console against a real, new server on SQLite (needs playwrig
 	  status=$$?; kill "$$(cat /tmp/intelpulse-server-spec.pid)"; exit $$status
 
 lint: ## ruff check
-	cd backend && .venv/bin/ruff check app tests
+	cd backend && .venv/bin/ruff check app tests ../scripts
 
 audit: ## check dependencies against the vulnerability database
 	cd backend && .venv/bin/pip-audit -r requirements.txt
+
+content: ## hand the server's detection content to the browser engine (web/assets/siem-content.js)
+	backend/.venv/bin/python scripts/build_content.py
 
 artifact: ## build the shareable demo bundle into dist/artifact
 	node scripts/build-artifact.mjs

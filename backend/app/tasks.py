@@ -1,4 +1,4 @@
-"""Celery worker: scheduled feed refreshes and background bulk triage.
+"""Celery worker: scheduled feed refreshes, the retention sweep and the heartbeat.
 
 Celery is optional — the API runs standalone and can refresh feeds inline via
 `POST /api/intel/feeds/{feed}/refresh`. In compose, the beat schedule keeps the
@@ -48,9 +48,22 @@ celery_app.conf.update(
 )
 
 
+_runner: asyncio.Runner | None = None
+
+
 def _run(coro):
-    """Celery workers are synchronous; give each task its own event loop."""
-    return asyncio.run(coro)
+    """Run a task's coroutine on this worker process's one event loop.
+
+    One loop for the life of the process, not one a task: the database pool keeps its connections
+    between tasks, and an asyncpg connection only works on the loop it was opened on. With a loop
+    for each task, every second task on Postgres died with "Event loop is closed", the retention
+    sweep among them. Celery's prefork pool imports this module before it forks and runs tasks only
+    in the children, so the runner is made on first use and never shared.
+    """
+    global _runner
+    if _runner is None:
+        _runner = asyncio.Runner()
+    return _runner.run(coro)
 
 
 async def _sweep() -> int:
@@ -102,21 +115,3 @@ def refresh_kev_task() -> int:
 @celery_app.task(name="intelpulse.refresh_nvd")
 def refresh_nvd_task(days: int = 30) -> int:
     return _run(feeds.refresh_nvd(days=days))
-
-
-@celery_app.task(name="intelpulse.bulk_triage")
-def bulk_triage_task(text: str, title: str = "Scheduled bulk triage") -> dict:
-    """Used for large pastes an analyst does not want to wait on."""
-    from .db import session_scope
-    from .ioc import extract
-    from .models import DEFAULT_WORKSPACE_ID
-    from .services.triage import persist_case, triage
-
-    async def _job() -> dict:
-        indicators = extract(text, limit=settings.max_iocs_per_request)
-        outcome = await triage(indicators, workspace_id=DEFAULT_WORKSPACE_ID, title=title)
-        async with session_scope() as session:
-            await persist_case(session, outcome, workspace_id=DEFAULT_WORKSPACE_ID, raw_input=text, source="celery")
-        return {"case_id": outcome.case_id, "verdict": outcome.verdict, "score": outcome.score}
-
-    return _run(_job())

@@ -38,7 +38,6 @@ ALLOWED_HOSTS: frozenset[str] = frozenset({
     "api.greynoise.io",
     "threatfox-api.abuse.ch",
     "urlhaus-api.abuse.ch",
-    "www.virustotal.com",
     # offline dataset sources
     "feodotracker.abuse.ch",
     "threatfox.abuse.ch",

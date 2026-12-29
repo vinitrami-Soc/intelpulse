@@ -14,7 +14,7 @@
   <a href="https://github.com/vinitrami-Soc/intelpulse/actions/workflows/intelpulse.yml"><img alt="CI" src="https://github.com/vinitrami-Soc/intelpulse/actions/workflows/intelpulse.yml/badge.svg"></a>
   <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/github/v/tag/vinitrami-Soc/intelpulse?label=version&color=fe5729"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <img alt="Python 3.11 and 3.12" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776ab">
+  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-3776ab">
   <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-009688">
   <img alt="Mapped to MITRE ATT&CK" src="https://img.shields.io/badge/mapped%20to-MITRE%20ATT%26CK-c00">
   <a href="docs/DEPLOY.md"><img alt="Docker ready" src="https://img.shields.io/badge/docker-ready-2496ed"></a>
@@ -206,7 +206,7 @@ SOC ticket.
    offline:   MaxMind GeoLite2 · Feodo Tracker · FireHOL · CISA KEV · NVD
 ```
 
-**Stack:** Python 3.12 · FastAPI · httpx (async) · SQLAlchemy 2.0 (async) and Alembic ·
+**Stack:** Python 3.13 · FastAPI · httpx (async) · SQLAlchemy 2.0 (async) and Alembic ·
 PostgreSQL/SQLite · Redis · Celery + beat · argon2id · AES-256-GCM · a vanilla JS console with no
 build step · Docker Compose · Cloudflare Tunnel.
 

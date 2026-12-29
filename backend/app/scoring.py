@@ -32,6 +32,7 @@ from .config import settings
 from .enrichment.base import ProviderResult, Signal
 from .ioc import Indicator
 from .models import ListEntry
+from .siem import attack
 
 # How much a single source is trusted to convict on its own.
 AUTHORITY = {
@@ -45,25 +46,6 @@ AUTHORITY = {
 }
 
 VERDICTS = ("informational", "low", "medium", "high", "critical")
-
-# Minimal local ATT&CK map: technique -> (name, tactic). Kept small and honest —
-# these are the techniques this data can actually evidence.
-ATTACK_TECHNIQUES: dict[str, tuple[str, str]] = {
-    "T1071": ("Application Layer Protocol", "Command and Control"),
-    "T1071.001": ("Web Protocols", "Command and Control"),
-    "T1090": ("Proxy", "Command and Control"),
-    "T1105": ("Ingress Tool Transfer", "Command and Control"),
-    "T1566": ("Phishing", "Initial Access"),
-    "T1566.002": ("Spearphishing Link", "Initial Access"),
-    "T1190": ("Exploit Public-Facing Application", "Initial Access"),
-    "T1110": ("Brute Force", "Credential Access"),
-    "T1595": ("Active Scanning", "Reconnaissance"),
-    "T1583.003": ("Acquire Infrastructure: Virtual Private Server", "Resource Development"),
-    "T1486": ("Data Encrypted for Impact", "Impact"),
-    "T1498": ("Network Denial of Service", "Impact"),
-    "T1499": ("Endpoint Denial of Service", "Impact"),
-    "T1078": ("Valid Accounts", "Defense Evasion"),
-}
 
 # Tag / family substrings that imply a technique when no ATT&CK id was supplied.
 _TAG_TECHNIQUES: tuple[tuple[str, str], ...] = (
@@ -157,20 +139,6 @@ def derive_attack_ids(results: Iterable[ProviderResult]) -> list[str]:
             add(tid)
     return found
 
-
-def describe_techniques(attack_ids: Iterable[str]) -> list[dict]:
-    described: list[dict] = []
-    for tid in attack_ids:
-        name, tactic = ATTACK_TECHNIQUES.get(tid, ("Unmapped technique", "Unknown"))
-        described.append(
-            {
-                "id": tid,
-                "name": name,
-                "tactic": tactic,
-                "url": f"https://attack.mitre.org/techniques/{tid.replace('.', '/')}/",
-            }
-        )
-    return described
 
 
 def _weight_for(signal: Signal) -> float:
@@ -273,7 +241,7 @@ def score_indicator(
         modifiers=modifiers,
         tags=tags[:12],
         malware_families=families[:8],
-        attack_techniques=describe_techniques(derive_attack_ids(answered)),
+        attack_techniques=attack.describe_all(derive_attack_ids(answered)),
         providers_queried=len(results),
         providers_answered=len(answered),
     )

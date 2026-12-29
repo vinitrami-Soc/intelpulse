@@ -20,7 +20,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Case, CaseTicket, IndicatorResult, PushedAlert, User, utcnow
-from ..scoring import VERDICTS, describe_techniques
+from ..scoring import VERDICTS
+from ..siem import attack
 from . import workflow
 
 # Most severe first: the order every view lists bands in.
@@ -30,13 +31,6 @@ RANK = {verdict: index for index, verdict in enumerate(VERDICTS)}
 # A provider "flagged" an indicator when it answered and one of its signals leans
 # malicious. A hosting or geography hint is context, not a flag.
 FLAG_AT = 0.5
-
-# ATT&CK's enterprise tactics in the order an intrusion runs through them.
-TACTICS = (
-    "Reconnaissance", "Resource Development", "Initial Access", "Execution", "Persistence",
-    "Privilege Escalation", "Defense Evasion", "Credential Access", "Discovery", "Lateral Movement",
-    "Collection", "Command and Control", "Exfiltration", "Impact",
-)
 
 # What a pushed alert may call a host or a person. Anything else keeps its own kind.
 HOST_KINDS = frozenset({"host", "hostname", "device", "computer", "endpoint", "server", "workstation", "machine"})
@@ -472,18 +466,18 @@ def narrative(rows: list[dict[str, Any]], alert_techniques: Iterable[str] = ()) 
                 for s in payload.get("sources") or []
                 if isinstance(s, dict) and tid in (s.get("attack_ids") or [])
             })
-            evidence[tid].append({"indicator": row["value"], "type": row["type"], "verdict": row["verdict"],
+            evidence[attack.resolve(tid)].append({"indicator": row["value"], "type": row["type"], "verdict": row["verdict"],
                                   "score": row["score"], "named_by": named, "inferred": not named})
-    from_alert = [tid for tid in dict.fromkeys(alert_techniques) if tid]
-    order = {tactic: n for n, tactic in enumerate(TACTICS)}
+    from_alert = [attack.resolve(tid) for tid in dict.fromkeys(alert_techniques) if tid]
+    order = {tactic: n for n, tactic in enumerate(attack.TACTICS)}
     steps: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for technique in describe_techniques(list(dict.fromkeys([*evidence, *from_alert]))):
+    for technique in attack.describe_all([*evidence, *from_alert]):
         tid = technique["id"]
         steps[technique["tactic"]].append({**technique, "from_alert": tid in from_alert,
                                            "evidence": evidence.get(tid, [])[:20]})
     return [
         {"tactic": tactic, "techniques": sorted(items, key=lambda t: t["id"])}
-        for tactic, items in sorted(steps.items(), key=lambda kv: (order.get(kv[0], len(TACTICS)), kv[0]))
+        for tactic, items in sorted(steps.items(), key=lambda kv: (order.get(kv[0], len(attack.TACTICS)), kv[0]))
     ]
 
 

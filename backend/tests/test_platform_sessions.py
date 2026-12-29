@@ -67,8 +67,8 @@ async def test_setup_checks_what_it_is_given(people, browser):
 
 async def test_the_setup_code_never_reaches_the_log(people, browser, caplog):
     caplog.set_level(logging.DEBUG)
-    for handler in app.router.on_startup:
-        await handler()
+    async with app.router.lifespan_context(app):
+        pass
     code = await people.code()
     await people.set_up()
     assert "setup-code" in caplog.text  # the server says how to get one...
