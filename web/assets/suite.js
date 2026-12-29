@@ -173,7 +173,7 @@
       '<td data-label="Authority" class="mono">' + (src.authority ? src.authority.toFixed(2) : "n/a") + "</td></tr>" +
       '<tr class="src-detail" id="src-guide-' + i + '" hidden><td colspan="4">' + sourceGuide(src) + "</td></tr>";
     return '<section class="card panel">' +
-      '<div class="panel-head"><h4>Every source, and what its word is worth</h4></div>' +
+      '<div class="panel-head"><h2>Every source, and what its word is worth</h2></div>' +
       '<p style="color:var(--ink-2);font-size:12.5px;margin-bottom:12px">Weight decides how much a source ' +
       'moves the weighted mean. Authority decides how high it can hold the score on its own: one confirmed ' +
       'ThreatFox listing still reads critical when four quiet sources disagree. Select a source to see what ' +
@@ -235,7 +235,7 @@
     const spec = (PANES.get(pane) || PANES.get("dashboard"))();
     const say = (part) => (typeof part === "function" ? part() : part || "");
     const host = $("#console-body");
-    host.innerHTML = '<header class="console-head"><div><h3>' + say(spec.title) + "</h3><p>" + say(spec.sub) + "</p></div>" +
+    host.innerHTML = '<header class="console-head"><div><h1>' + say(spec.title) + "</h1><p>" + say(spec.sub) + "</p></div>" +
       '<div class="head-right">' + say(spec.actions) + "</div></header>" + '<div id="console-panels" data-pane="' + pane + '">' + say(spec.body) + "</div>";
     const panels = $("#console-panels");
     if (spec.wire) wirePanels(panels);

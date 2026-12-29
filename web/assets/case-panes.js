@@ -156,7 +156,7 @@
         const its = objects(c.alerts), sinks = list(c.ticket_sinks).filter((s) => SINKS[s]);
         return back("cases", "Cases", keep()) +
           '<header class="dt-head"><div class="dt-line">' + badge(c.priority || c.verdict) + '<span class="st ' + (dot[c.status] || "open") + '">' + esc(state(c)) + "</span>" + (c.held ? '<span class="st">held past retention</span>' : "") + '<span class="mono dt-id">' + esc(text(c.case_id).slice(0, 8)) + "</span></div>" +
-            "<h4>" + esc(c.title || "Untitled") + "</h4>" +
+            "<h2>" + esc(c.title || "Untitled") + "</h2>" +
             '<p class="dt-what">Opened ' + agoTag(ms(c.created_at)) + " from " + esc(FROM[c.source] || c.source) + ". " + (whole(c.indicator_count) ? "The threat feeds call its " + plural(c.indicator_count, "indicator") + " <b>" + esc(c.verdict) + "</b>, " + whole(c.score) + " of 100." : "No indicator was found in it.") + "</p>" +
             '<div class="dt-acts">' + (c.status === "new" ? '<button type="button" class="btn btn-dark btn-sm" data-state="in_progress">Start work</button>' : "") +
               (closed ? '<button type="button" class="btn btn-light btn-sm" data-state="in_progress">Reopen</button>'
@@ -165,13 +165,13 @@
               '<button type="button" class="btn btn-light btn-sm" data-file="report">Report</button><button type="button" class="btn btn-light btn-sm" data-file="stix" title="STIX 2.1, for MISP, OpenCTI and other threat-intelligence platforms">STIX</button>' +
               sinks.map((s) => '<button type="button" class="btn btn-light btn-sm" data-ticket="' + s + '">Raise in ' + SINKS[s] + "</button>").join("") + "</div>" +
             '<p class="wb-hint" id="cs-said" role="status"></p></header>' +
-          (list(c.tickets).length ? '<section class="dt-sec"><h5>Tickets</h5><div class="wb-chips">' + objects(c.tickets).map((t) => { const href = safeUrl(t.url), name = esc((SINKS[t.sink] || t.sink) + " " + t.key); return href ? '<a class="wb-chip" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + name + "</a>" : '<span class="wb-chip">' + name + "</span>"; }).join("") + "</div></section>" : "") +
-          (its.length ? '<section class="dt-sec"><h5>' + (its.length === 1 ? "Its alert" : "Its " + number(its.length) + " alerts") + '</h5><ol class="story">' + its.map((a) => '<li><i class="lv-' + esc(a.level) + '"></i>' + time(a.first, at(a.first)) + '<a href="' + esc(place("alerts", [a.id], { status: "all" })) + '">' + esc(a.title) + "</a><small>" + esc([Object.values(a.group || {}).map(text).join(" · "), statusText(a).toLowerCase()].filter(Boolean).join(" · ")) + "</small></li>").join("") + "</ol></section>" : "") +
-          '<section class="dt-sec"><h5>Activity</h5>' + activity(c) +
+          (list(c.tickets).length ? '<section class="dt-sec"><h3>Tickets</h3><div class="wb-chips">' + objects(c.tickets).map((t) => { const href = safeUrl(t.url), name = esc((SINKS[t.sink] || t.sink) + " " + t.key); return href ? '<a class="wb-chip" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + name + "</a>" : '<span class="wb-chip">' + name + "</span>"; }).join("") + "</div></section>" : "") +
+          (its.length ? '<section class="dt-sec"><h3>' + (its.length === 1 ? "Its alert" : "Its " + number(its.length) + " alerts") + '</h3><ol class="story">' + its.map((a) => '<li><i class="lv-' + esc(a.level) + '"></i>' + time(a.first, at(a.first)) + '<a href="' + esc(place("alerts", [a.id], { status: "all" })) + '">' + esc(a.title) + "</a><small>" + esc([Object.values(a.group || {}).map(text).join(" · "), statusText(a).toLowerCase()].filter(Boolean).join(" · ")) + "</small></li>").join("") + "</ol></section>" : "") +
+          '<section class="dt-sec"><h3>Activity</h3>' + activity(c) +
             '<form class="note-new" id="cs-new"><label class="sr-only" for="cs-note">New note</label><textarea class="wb-field" id="cs-note" rows="3" maxlength="' + NOTE_LIMIT + '" placeholder="What you found, what you did, what is left"></textarea><button type="submit" class="btn btn-dark btn-sm">Add note</button></form></section>' +
-          '<section class="dt-sec"><h5>Indicators</h5>' + indicators(c) + "</section>" +
-          '<section class="dt-sec"><h5>What it was made from</h5>' + madeFrom(c) + "</section>" +
-          (user.demo || !own ? "" : '<section class="dt-sec"><h5>Keeping it</h5><div class="wb-row">' +
+          '<section class="dt-sec"><h3>Indicators</h3>' + indicators(c) + "</section>" +
+          '<section class="dt-sec"><h3>What it was made from</h3>' + madeFrom(c) + "</section>" +
+          (user.demo || !own ? "" : '<section class="dt-sec"><h3>Keeping it</h3><div class="wb-row">' +
             (admin ? '<button type="button" class="btn btn-light btn-sm" data-hold>' + (c.held ? "Release to retention" : "Hold past retention") + "</button>" : "") +
             (!c.held && !c.input_deleted_at ? '<button type="button" class="btn btn-light btn-sm" data-drop-input>Delete what it was made from</button>' : "") +
             (admin ? '<button type="button" class="btn btn-light btn-sm" data-delete-case>Delete the case</button>' : "") + "</div></section>");

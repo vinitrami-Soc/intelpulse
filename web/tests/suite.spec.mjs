@@ -473,7 +473,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(500);
 check("a sidebar entry changes the pane",
-  (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Campaign graph"));
+  (await page.$eval("#console-body h1", (h) => h.textContent)).includes("Campaign graph"));
 /* The sidebar used to list Projects, pentests and password audits — features
    this product does not have. Every entry now has to render something. */
 const panes = await page.$$eval("#side-nav-full .nav-item", (els) => els.map((e) => e.dataset.pane));
@@ -528,8 +528,8 @@ await page.setViewportSize({ width: 1440, height: 1000 });
 await page.evaluate(() => { location.hash = "#/console/sources"; });
 await page.waitForTimeout(800);
 check("a console view can be linked to directly",
-  (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Intelligence sources"),
-  await page.$eval("#console-body h3", (h) => h.textContent.trim()));
+  (await page.$eval("#console-body h1", (h) => h.textContent)).includes("Intelligence sources"),
+  await page.$eval("#console-body h1", (h) => h.textContent.trim()));
 
 /* Reported: the sources were a table you could only read. Every row opens a
    guide for someone meeting the source for the first time. */
@@ -564,7 +564,7 @@ check("picking a view puts it in the address bar",
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForTimeout(1100);
 check("and it survives a reload",
-  (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Campaign graph"));
+  (await page.$eval("#console-body h1", (h) => h.textContent)).includes("Campaign graph"));
 
 /* Measure what is actually painted under the browser chrome rather than
    trusting the tag: read the topmost non-fixed surface at the top of the
@@ -597,7 +597,7 @@ for (const [where, hash, target] of [
 for (const junk of ["__proto__", "constructor", "hasOwnProperty", "toString", "nope"]) {
   await page.evaluate((h) => { location.hash = "#/console/" + h; }, junk);
   await page.waitForTimeout(500);
-  const heading = await page.$eval("#console-body h3", (h) => h.textContent.trim()).catch(() => "");
+  const heading = await page.$eval("#console-body h1", (h) => h.textContent.trim()).catch(() => "");
   check("#/console/" + junk + " falls back to the dashboard",
     heading.length > 0 && heading !== "undefined", heading || "(nothing rendered)");
 }
@@ -609,8 +609,8 @@ await page.waitForTimeout(600);
 await page.click("#c-theme");
 await page.waitForTimeout(900);
 check("flipping the theme keeps the open view",
-  (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Intelligence sources"),
-  await page.$eval("#console-body h3", (h) => h.textContent.trim()));
+  (await page.$eval("#console-body h1", (h) => h.textContent)).includes("Intelligence sources"),
+  await page.$eval("#console-body h1", (h) => h.textContent.trim()));
 await page.click("#c-theme");
 await page.waitForTimeout(900);
 
@@ -737,7 +737,7 @@ await page.evaluate(() => { location.hash = "#/console/settings"; });
 await page.waitForTimeout(500);
 check("the demo opens the overview for a server-only pane's address",
   await page.evaluate(() => !document.querySelector("#nav-workspace") && !document.querySelector("#st-providers") &&
-    /Overview/.test(document.querySelector("#console-body h3")?.textContent || "")));
+    /Overview/.test(document.querySelector("#console-body h1")?.textContent || "")));
 
 /* ──────────────────────────── the product, privacy and help pages (spec 9.5) */
 const docs = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

@@ -44,10 +44,10 @@ test("every bundled font file exists, and so do the licences", () => {
 
 test("the fonts are declared under the names the design tokens use", () => {
   const css = readFileSync(join(web, "assets", "fonts.css"), "utf8");
-  const tokens = readFileSync(join(web, "assets", "tokens.css"), "utf8");
+  const tokens = readFileSync(join(web, "assets", "suite.css"), "utf8");
   for (const family of ["Outfit", "JetBrains Mono"]) {
     assert.ok(css.includes(`font-family: "${family}"`), `fonts.css does not declare ${family}`);
-    assert.ok(tokens.includes(`"${family}"`), `tokens.css does not use ${family}`);
+    assert.ok(tokens.includes(`"${family}"`), `suite.css does not use ${family}`);
   }
   const index = readFileSync(join(web, "index.html"), "utf8");
   assert.ok(index.indexOf("assets/fonts.css") < index.indexOf("assets/suite.css"),

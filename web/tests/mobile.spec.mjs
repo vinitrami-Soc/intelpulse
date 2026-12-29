@@ -176,7 +176,7 @@ for (const [name, width, height] of [
   await page.tap('#side-nav-full .nav-item[data-pane="campaigns"]');
   await page.waitForTimeout(700);
   check("choosing a pane changes the view and puts the rail away",
-    (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Campaign graph") &&
+    (await page.$eval("#console-body h1", (h) => h.textContent)).includes("Campaign graph") &&
     !(await page.$eval("#console-full", (el) => el.classList.contains("drawer"))));
 
   /* Re-picking the view that is already open assigns the same hash, which fires

@@ -205,7 +205,7 @@
     $("#ai-form").addEventListener("submit", (event) => { event.preventDefault(); ask(input.value); input.value = ""; });
     function open(on) {
       panel.classList.toggle("on", on);
-      panel.setAttribute("aria-hidden", String(!on));
+      panel.inert = !on;      // closed, it is out of the way of the keyboard and of a screen reader
       $("#ai-scrim").classList.toggle("on", on && small.matches);
       fab.setAttribute("aria-expanded", String(on));
       if (!on) { fab.focus(); return; }

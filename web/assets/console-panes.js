@@ -197,7 +197,7 @@
     return '<div class="wb" data-wb>' +
       '<div class="panel-row wb-top">' +
         '<section class="card panel wb-input-card">' +
-          '<div class="panel-head"><h4>Paste an alert</h4>' +
+          '<div class="panel-head"><h2>Paste an alert</h2>' +
             '<span class="label-xs wb-source" id="wb-source">' +
               (wb.mode === "live" ? "live · this server" : "demo · in your browser") + "</span></div>" +
           '<label class="label-xs" for="wb-input">Alert, log lines, JSON export or a list of indicators</label>' +
@@ -218,7 +218,7 @@
           '<div id="wb-preview" class="wb-preview" aria-live="polite"></div>' +
         "</section>" +
         '<section class="card panel wb-side">' +
-          '<div class="panel-head"><h4>Start from a sample</h4></div>' +
+          '<div class="panel-head"><h2>Start from a sample</h2></div>' +
           '<div class="wb-starters">' + scenarios.map((s) =>
             '<button type="button" class="wb-starter" data-scenario="' + esc(s.id) + '"><b>' + esc(s.label) + "</b>" +
             "<span>" + esc(STARTER_BLURB[s.id] || "Sample scenario.") + "</span></button>").join("") + "</div>" +
@@ -229,15 +229,15 @@
 
       '<div id="wb-results" class="wb-results" hidden>' +
         '<div class="kpis wb-kpis" id="wb-kpis"></div>' +
-        '<section class="card panel"><div class="panel-head"><h4>What this case is</h4>' +
+        '<section class="card panel"><div class="panel-head"><h2>What this case is</h2>' +
           '<span class="wb-mode-note" id="wb-mode-note"></span></div>' +
           '<p class="wb-summary" id="wb-summary"></p></section>' +
-        '<section class="card panel"><div class="panel-head"><h4>Every indicator, and why it scored</h4>' +
+        '<section class="card panel"><div class="panel-head"><h2>Every indicator, and why it scored</h2>' +
           '<span class="label-xs" id="wb-count"></span></div><div id="wb-iocs"></div></section>' +
-        '<section class="card panel wb-graph-card"><div class="panel-head"><h4>How they relate</h4>' +
+        '<section class="card panel wb-graph-card"><div class="panel-head"><h2>How they relate</h2>' +
             '<span class="label-xs">hover or tab to a node · select an indicator to open its evidence</span></div>' +
             '<div id="wb-graph" class="wb-graph"></div></section>' +
-          '<section class="card panel wb-report-card"><div class="panel-head"><h4>Report</h4>' +
+          '<section class="card panel wb-report-card"><div class="panel-head"><h2>Report</h2>' +
               '<div class="seg" role="group" aria-label="Show the report as">' +
                 '<button type="button" data-rview="page" aria-pressed="true">Page</button>' +
                 '<button type="button" data-rview="markdown" aria-pressed="false">Markdown</button></div></div>' +
@@ -250,16 +250,16 @@
             "</div>" +
             '<p class="wb-hint" id="wb-ticket-note" role="status" aria-live="polite"></p>' +
             /* The page is the report a reader gets, and what Download PDF prints. */
-            '<div class="wb-paper" id="wb-paper"></div>' +
+            '<div class="wb-paper" id="wb-paper" tabindex="0" role="region" aria-label="The report"></div>' +
             '<pre class="wb-report" id="wb-report" tabindex="0" aria-label="Ticket preview" hidden></pre></section>' +
       "</div>" +
 
-      '<section class="card panel"><div class="panel-head"><h4>Case history</h4>' +
+      '<section class="card panel"><div class="panel-head"><h2>Case history</h2>' +
         '<span class="label-xs">' + (wb.mode === "live" ? "last 25 in this workspace" : "last 25, this browser") + "</span></div>" +
         '<div id="wb-history"></div></section>' +
 
       '<dialog class="wb-dialog" id="wb-dialog" role="dialog" aria-modal="true" aria-labelledby="wb-dialog-title">' +
-        '<div class="wb-dialog-head"><h4 id="wb-dialog-title"></h4>' +
+        '<div class="wb-dialog-head"><h2 id="wb-dialog-title"></h2>' +
           '<button type="button" class="round-btn" data-act="close-dialog" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>' +
         '<div id="wb-dialog-body"></div></dialog>' +
     "</div>";
@@ -1445,7 +1445,7 @@
     return '<div class="cg" data-cg>' +
       '<div class="kpis cg-kpis" id="cg-kpis"></div>' +
       '<section class="card panel cg-panel">' +
-        '<div class="panel-head"><h4>' + esc(D.title) + "</h4>" +
+        '<div class="panel-head"><h2>' + esc(D.title) + "</h2>" +
           '<div class="cg-tools" role="toolbar" aria-label="Graph view">' +
             '<div class="seg" role="group" aria-label="Layout">' +
               '<button type="button" data-layout="radial" aria-pressed="' + (cg.layout === "radial") + '">Radial</button>' +
@@ -1461,7 +1461,7 @@
           "</div></div>" +
         '<div class="cg-stage" id="cg-stage" tabindex="0" aria-describedby="cg-hint" ' +
           'aria-label="Campaign graph. Arrow keys move it, plus and minus zoom, 0 fits it back.">' +
-          '<svg class="cg-svg" id="cg-svg" role="img" aria-label="' + esc(D.aria) + '"></svg>' +
+          '<svg class="cg-svg" id="cg-svg" role="group" aria-label="' + esc(D.aria) + '"></svg>' +
           '<div class="cg-readout" id="cg-readout" role="status" aria-live="polite"></div>' +
           '<p class="cg-hint" id="cg-hint">Drag to move · Ctrl + scroll or pinch to zoom · hover any dot</p>' +
         "</div>" +
@@ -1476,7 +1476,7 @@
         "</div>" +
         '<p class="wb-hint">' + esc(D.note) + "</p>" +
       "</section>" +
-      '<section class="card panel"><div class="panel-head"><h4>Every cluster in view</h4></div>' +
+      '<section class="card panel"><div class="panel-head"><h2>Every cluster in view</h2></div>' +
         '<div id="cg-table"></div></section>' +
     "</div>";
   }

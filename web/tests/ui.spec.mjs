@@ -247,7 +247,7 @@ const report = await page.evaluate(() => {
   return {
     page: Boolean(paper) && !document.querySelector("#wb-paper").hidden,
     markdownHidden: document.querySelector("#wb-report").hidden,
-    title: paper?.querySelector("h1")?.textContent || "",
+    title: paper?.querySelector("h2")?.textContent || "",
     bottom: paper?.querySelector(".rp-bottom")?.textContent || "",
     steps: paper ? paper.querySelectorAll(".rp-steps li").length : 0,
     rows: paper ? paper.querySelectorAll(".rp-table tbody tr").length : 0,
@@ -308,7 +308,7 @@ const hostile = await page.evaluate(() => {
         rationale: "<script>alert(1)</script>" }], containment: ["<i>step</i>"], tags: ["<u>t</u>"] }]
   }, { demo: true });
   return { elements: host.querySelectorAll("img, script, [onload], [onerror], u").length,
-    title: host.querySelector("h1").textContent };
+    title: host.querySelector("h2").textContent };
 });
 check("a hostile title, indicator or rationale is text on the report, never markup",
   hostile.elements === 0 && hostile.title.startsWith("<img"), JSON.stringify(hostile));
@@ -520,7 +520,7 @@ await page.setViewportSize({ width: 1440, height: 1000 });
 const fresh = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 await openWorkbench(fresh);
 check("the workbench can be linked to directly",
-  await fresh.evaluate(() => [...document.querySelectorAll("#console-body h3")]
+  await fresh.evaluate(() => [...document.querySelectorAll("#console-body h1")]
     .some((h) => h.textContent.includes("Analyst workbench"))));
 await fresh.fill("#wb-input", "203.0.113.10 draft that should survive");
 await fresh.click('#side-nav-full .nav-item[data-pane="campaigns"]');

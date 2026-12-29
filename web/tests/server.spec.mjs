@@ -250,8 +250,7 @@ check("the campaign graph draws the workspace's own campaign", /185\.220\.101\.7
 check("with its cases beneath it, and nothing of the sample",
   /Campaign suite: first/.test(await text("#sv-campaign-cases")) && /Campaign suite: second/.test(await text("#sv-campaign-cases")) &&
   !/IR-2026-114|Synthetic dataset/.test(await text("#sv-campaigns")));
-check("one h1 or none on every view: the console's titles are h3", await page.evaluate(() =>
-  document.querySelectorAll("#page-console h1").length <= 1));
+check("the view's title is its one h1", await page.evaluate(() => document.querySelectorAll("#page-console h1").length === 1));
 
 // ——————————————————————————————————————— 2c. the workspace's own panes, as its owner
 check("the sidebar lists the workspace's panes for an admin", await page.$$eval("#nav-workspace .nav-item",
