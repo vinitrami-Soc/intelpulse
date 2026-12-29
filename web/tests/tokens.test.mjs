@@ -30,12 +30,7 @@ function hostOf(href) {
 const assets = join(here, "..", "assets");
 const read = (name) => readFileSync(join(assets, name), "utf8");
 
-/* tokens.css is the reference palette: every value in it was validated there
-   (contrast, the ordinal ramp, the severity washes) and SKILL.md documents it.
-   suite.css is the stylesheet the pages load; the guards below hold the values
-   it copies to the reference, so a recolour happens in one place. */
 const SUITE_CSS = read("suite.css");
-const TOKENS_CSS = read("tokens.css");
 const CONSOLE_CSS = read("console.css");
 const SITE_CSS = read("site.css");
 const SOURCES = ["charts.js", "console-panes.js", "console-server.js", "console-admin.js", "account.js", "data.js", "siem-panes.js", "console-shell.js", "demo-live.js"].map((name) => [name, read(name)]);
@@ -107,28 +102,6 @@ test("component JavaScript never hard-codes a colour", () => {
   }
 });
 
-test("the evidence ramp is complete in both themes", () => {
-  /* This used to slice from ":root {" to the first '[data-theme="light"]',
-     which is inside the prefers-color-scheme block at the end of the file: the
-     "dark" slice held both themes and the "light" one held only that fallback. */
-  const blocks = tokenBlocks(TOKENS_CSS);
-  for (const scope of ["dark", "light"]) {
-    const block = blocks[scope];
-    assert.ok(block, "tokens.css has no " + scope + " token block");
-    for (let step = 1; step <= 5; step++) {
-      assert.match(block, new RegExp("--ramp-" + step + ":\\s*#[0-9a-f]{6}", "i"),
-        scope + " theme is missing --ramp-" + step);
-    }
-  }
-});
-
-test("every severity has a token in both themes", () => {
-  for (const name of ["critical", "high", "medium", "low", "info", "ok"]) {
-    const matches = TOKENS_CSS.match(new RegExp("--sev-" + name + ":", "g")) || [];
-    assert.ok(matches.length >= 2, "--sev-" + name + " is not defined for both themes");
-  }
-});
-
 test("only transform and opacity are animated", () => {
   for (const css of [SUITE_CSS, CONSOLE_CSS, SITE_CSS]) assert.doesNotMatch(css, /transition:\s*all/, "transition: all is forbidden");
   const keyframeBodies = extractBlocks(stripComments(SUITE_CSS + CONSOLE_CSS + SITE_CSS), "@keyframes");
@@ -161,19 +134,6 @@ test("every custom property the stylesheets read is one they define", () => {
   const missing = [...new Set([...css.matchAll(/var\((--[\w-]+)\s*\)/g)].map((m) => m[1]))]
     .filter((name) => !defined.has(name));
   assert.deepEqual(missing, [], "read but never defined: " + missing.join(", "));
-});
-
-test("suite.css carries the severity and ramp values exactly as validated", () => {
-  const values = (block) => Object.fromEntries([...block.matchAll(/(--(?:sev|ramp)-[\w-]+):\s*([^;]+);/g)]
-    .map((m) => [m[1], m[2].trim().toLowerCase().replace(/\s+/g, " ")]));
-  const suite = tokenBlocks(SUITE_CSS), reference = tokenBlocks(TOKENS_CSS);
-  for (const theme of ["light", "dark"]) {
-    const want = values(reference[theme]), have = values(suite[theme]);
-    assert.ok(Object.keys(want).length >= 17, "tokens.css " + theme + " lost its severity tokens");
-    for (const [name, value] of Object.entries(want)) {
-      assert.equal(have[name], value, "suite.css " + theme + " " + name + " is " + have[name] + ", tokens.css says " + value);
-    }
-  }
 });
 
 /* ─────────────────── Web Interface Guidelines, the checkable subset
@@ -263,53 +223,61 @@ function themeTokens(css) {
   return themes;
 }
 
-test("text clears WCAG on every surface, in both themes", () => {
-  /* Body and secondary text carry the 4.5:1 body threshold; --ink-3 is the
-     faint meta tier, held to 3:1. A pair only counts when the stylesheet
-     declares both halves of it, so each sheet is checked on its own names. */
-  const sheets = [
-    ["suite.css", read("suite.css"), ["--paper", "--ground", "--ground-2"]],
-    ["tokens.css", TOKENS_CSS, ["--surface-0", "--surface-1", "--surface-2", "--surface-3"]]
-  ];
-  let checked = 0;
-  for (const [name, css, surfaces] of sheets) {
-    const themes = themeTokens(css);
-    for (const theme of ["light", "dark"]) {
-      const t = themes[theme];
-      for (const [ink, floor] of [["--ink", 4.5], ["--ink-2", 4.5], ["--ink-3", 3]]) {
-        for (const surface of surfaces) {
-          if (!t[ink] || !t[surface]) continue;
-          const r = contrast(t[ink], t[surface]);
-          checked++;
-          assert.ok(r >= floor, name + " " + theme + ": " + ink + " on " + surface +
-            " is " + r.toFixed(2) + ":1, under " + floor + ":1 (" + t[ink] + " on " + t[surface] + ")");
-        }
-      }
-    }
+const THEMES = themeTokens(SUITE_CSS);
+THEMES.dark = { ...THEMES.light, ...THEMES.dark };       // what dark does not say, it inherits
+const floor = (theme, fg, bg, least) => {
+  const t = THEMES[theme], r = contrast(t[fg] || fg, t[bg] || bg);
+  assert.ok(r >= least, theme + ": " + fg + " on " + bg + " is " + r.toFixed(2) + ":1, under " + least + ":1");
+};
+
+test("text clears WCAG AA on every surface, in both themes", () => {
+  /* Every tier at 4.5:1. The quiet one used to be held to 3:1, as if it were decoration; it carries
+     times, hints and units at 11 and 12 pixels, which is what the 4.5 is for. */
+  for (const theme of ["light", "dark"]) {
+    for (const surface of ["--paper", "--ground", "--ground-2", "--flame-wash", "--azure-wash"])
+      for (const ink of ["--ink", "--ink-2", "--ink-3"]) floor(theme, ink, surface, 4.5);
+    for (const surface of ["--paper", "--ground", "--ground-2", "--flame-wash"]) floor(theme, "--flame-ink-2", surface, 4.5);
+    floor(theme, "--azure-ink", "--azure-wash", 4.5);
+    floor(theme, "--accent-on", "--flame-ink", 4.5);
+    for (const step of ["--cov-3", "--cov-4"]) floor(theme, "--cov-ink", step, 4.5);
+    floor(theme, "--cov-ink-5", "--cov-5", 4.5);
+    for (const step of ["--cov-1", "--cov-2"]) floor(theme, "--ink", step, 4.5);
   }
-  assert.ok(checked >= 30, "only " + checked + " pairs were checked — the token names have moved");
 });
 
-test("the stylesheets agree on the shared ink tokens", () => {
-  /* suite.css and tokens.css each declare the text ramp. Raising --ink-3 to
-     clear 3:1 once meant editing every copy, and one was missed on the first
-     pass (there were four then: explorer.html and a fallback in app.js too).
-     Drift between them is a contrast bug nobody would look for. */
-  const declared = (css) => {
-    const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
-    return Object.fromEntries([...root.matchAll(/(--ink(?:-[23])?):\s*(#[0-9a-fA-F]{6})/g)]
-      .map((m) => [m[1], m[2].toLowerCase()]));
-  };
-  const copies = [
-    ["suite.css", declared(read("suite.css"))],
-    ["tokens.css", declared(TOKENS_CSS)]
-  ];
-  const [, reference] = copies[0];
-  for (const token of ["--ink", "--ink-2", "--ink-3"]) {
-    for (const [name, values] of copies) {
-      assert.equal(values[token], reference[token],
-        name + " declares " + token + " as " + values[token] +
-        " while suite.css says " + reference[token]);
+test("no text is set in the two flames that cannot carry it", () => {
+  for (const [name, css] of [["suite.css", SUITE_CSS], ["console.css", CONSOLE_CSS], ["site.css", SITE_CSS]])
+    for (const [, selector, body] of stripComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/(?<![\w-])color:\s*var\(--flame(?:-ink)?\)/.test(body))
+        assert.match(selector, /svg|\.spark|::marker/, name + ": " + selector.trim() + " sets text in a flame meant for fills; use --flame-ink-2");
+});
+
+const oklab = (hexColour) => {
+  const [r, g, b] = srgb(hexColour).map(channel);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+
+test("the evidence ramp is one hue, and every step is more than the last", () => {
+  for (const [theme, up] of [["light", -1], ["dark", 1]]) {
+    const steps = [1, 2, 3, 4, 5].map((i) => oklab(THEMES[theme]["--ramp-" + i]));
+    for (let i = 1; i < 5; i++) assert.ok((steps[i][0] - steps[i - 1][0]) * up >= 0.06, theme + ": step " + (i + 1) + " is too close to the one before");
+    const hues = steps.map(([, a, b]) => (Math.atan2(b, a) * 180) / Math.PI);
+    assert.ok(Math.max(...hues) - Math.min(...hues) <= 12, theme + ": the ramp changes hue");
+    for (const surface of ["--paper", "--ground"]) floor(theme, "--ramp-1", surface, 2);
+  }
+});
+
+test("every severity is readable on the card, the page and its own wash", () => {
+  for (const theme of ["light", "dark"]) {
+    for (const level of ["critical", "high", "medium", "low", "info", "ok"]) {
+      const name = "--sev-" + level, scope = tokenBlocks(SUITE_CSS)[theme];
+      const wash = scope.match(new RegExp(name + "-bg:\\s*rgba\\(([^)]+)\\)"))[1].split(",").map(Number);
+      for (const surface of ["--paper", "--ground"]) {
+        floor(theme, name, surface, 4.5);
+        const under = srgb(THEMES[theme][surface]).map((c, i) => Math.round(c + (wash[i] - c) * wash[3]));
+        floor(theme, name, "#" + under.map((c) => c.toString(16).padStart(2, "0")).join(""), 4.5);
+      }
     }
   }
 });
@@ -458,8 +426,7 @@ test("no form claims to subscribe anyone", () => {
 test("the skill file and the implementation agree on the token names", () => {
   const skill = readFileSync(
     join(here, "..", "..", ".claude", "skills", "design-system-intelpulse", "SKILL.md"), "utf8");
-  for (const token of ["--surface-0", "--ink-3", "--accent", "--ramp-1", "--sev-critical"]) {
-    assert.ok(skill.includes(token), "SKILL.md does not document " + token);
-    assert.ok(TOKENS_CSS.includes(token), "tokens.css does not define " + token);
-  }
+  const documented = [...new Set(skill.match(/--(?:flame|azure|ink|paper|ground|line|ramp|sev|lv|cov|t|r)[\w-]*/g))].map((name) => name.replace(/-$/, ""));
+  assert.ok(documented.length >= 20, "SKILL.md documents only " + documented.length + " tokens");
+  for (const token of documented) assert.ok(new RegExp(token + "[\\w-]*:").test(SUITE_CSS), "SKILL.md names " + token + ", which suite.css does not define");
 });

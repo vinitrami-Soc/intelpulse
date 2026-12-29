@@ -304,7 +304,7 @@
         <div class="top-right">
           <label class="sr-only" for="c-range">Time range</label>
           <select class="wb-field" id="c-range"></select>
-          <button class="live" id="c-live" type="button" aria-pressed="true" aria-label="Live events" hidden></button>
+          <button class="live" id="c-live" type="button" aria-pressed="true" hidden><i class="pulse" aria-hidden="true"></i><span>Live</span></button>
           <div class="launch">
             <button class="btn btn-flame" id="c-launch" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="launch-menu" hidden><svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Launch an attack</span></button>
             <div class="launch-menu" id="launch-menu" hidden></div>
@@ -341,7 +341,7 @@
   <svg class="spark"><use href="#i-spark"/></svg><span>Ask IntelPulse</span>
 </button>
 <div class="ai-scrim" id="ai-scrim"></div>
-<section class="ai" id="ai-panel" aria-label="IntelPulse assistant" aria-hidden="true">
+<section class="ai" id="ai-panel" aria-label="IntelPulse assistant" inert>
   <header class="ai-head">
     <span class="ai-mark" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
     <div>

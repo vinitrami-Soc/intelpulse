@@ -148,13 +148,14 @@ A rule nothing can fail is decoration, so the checkable ones have guards in
 | Rule | Guard |
 | --- | --- |
 | Colour lives in tokens | no raw hex in the workbench and graph rules of `suite.css`, or in component JS |
-| One set of values | every `--sev-*` and `--ramp-*` in `suite.css` equals the validated value in `tokens.css`, both themes |
+| Text can be read | every ink on every surface at 4.5:1, both themes, computed; no text in a flame meant for fills |
+| Data colours hold their gate | the ramp and the severities are recomputed on every run |
 | Nothing reads a token that is not there | every `var(--x)` in `suite.css` without a fallback names a defined property |
 | Both themes are complete | every `--ramp-1..5` and every `--sev-*` defined in each theme |
 | Only `transform`/`opacity` animate | keyframe bodies parsed by brace matching; `transition: all` banned |
 | Motion, contrast and touch are handled | `prefers-reduced-motion`, `forced-colors`, `pointer: coarse` blocks must exist |
 | Focus is never removed silently | any `outline: none` must sit with a visible replacement in the same rule |
-| The skill and the code agree | token names in `SKILL.md` must exist in `tokens.css` |
+| The skill and the code agree | every token `SKILL.md` names must exist in `suite.css` |
 
 The browser suite covers what only a browser can answer: 44px touch targets on
 a coarse pointer, meaning surviving `forced-colors: active`, inline field

@@ -80,15 +80,15 @@
       title: "Workspace settings",
       sub: "Sources and keys, trackers, who is told, retention and lists.",
       body: () => !isAdmin() ? adminOnly("change the workspace's settings") :
-        '<section class="card panel" aria-labelledby="st-prov-h"><div class="panel-head"><h4 id="st-prov-h">Sources</h4></div>' +
+        '<section class="card panel" aria-labelledby="st-prov-h"><div class="panel-head"><h2 id="st-prov-h">Sources</h2></div>' +
           '<p class="wb-hint">A source that is off is never asked. One that needs a key and has none reports skipped, never clean.</p>' +
           '<div id="st-providers">' + loading + "</div>" + statusLine("st-prov-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="st-keys-h"><div class="panel-head"><h4 id="st-keys-h">Provider keys</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="st-keys-h"><div class="panel-head"><h2 id="st-keys-h">Provider keys</h2></div>' +
           '<p class="wb-hint">Sealed on the server and never shown again: only whether one is set, and its last four characters.</p>' +
           '<div id="st-keys">' + loading + "</div>" + statusLine("st-keys-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="st-tk-h"><div class="panel-head"><h4 id="st-tk-h">Ticket trackers</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="st-tk-h"><div class="panel-head"><h2 id="st-tk-h">Ticket trackers</h2></div>' +
           '<div id="st-trackers">' + loading + "</div>" + statusLine("st-tk-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="st-ch-h"><div class="panel-head"><h4 id="st-ch-h">Telling people</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="st-ch-h"><div class="panel-head"><h2 id="st-ch-h">Telling people</h2></div>' +
           '<p class="wb-hint">A message when an alert or a case opens. One batch of logs is one message, and a channel hears at most 30 an hour.</p>' +
           '<div id="st-channels">' + loading + "</div>" +
           '<form id="st-channel-add" class="sv-grid sv-gap">' +
@@ -101,14 +101,14 @@
             '<div class="sv-field"><label class="label-xs" for="st-ch-level">Alerts from</label>' + levelPick('id="st-ch-level" name="min_level"', "high") + "</div>" +
             '<label class="sv-check"><input type="checkbox" name="cases" checked> New cases too</label>' +
             '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Add</button></div></form>' + statusLine("st-ch-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="st-ret-h"><div class="panel-head"><h4 id="st-ret-h">Retention</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="st-ret-h"><div class="panel-head"><h2 id="st-ret-h">Retention</h2></div>' +
           '<form id="st-retention" class="wb-row">' +
             field("st-days", "Days a case's input is kept", 'type="number" name="retention_days" min="1" max="365" required inputmode="numeric"',
               "1 to 365. The verdict and the indicators stay.") +
             field("st-events", "Days a log event is kept", 'type="number" name="event_retention_days" min="1" max="365" required inputmode="numeric"',
               "1 to 365. Alerts stay after their events have gone.") +
             '<button type="submit" class="btn btn-dark btn-sm">Save</button></form>' + statusLine("st-ret-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="st-lists-h"><div class="panel-head"><h4 id="st-lists-h">Allow and block lists</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="st-lists-h"><div class="panel-head"><h2 id="st-lists-h">Allow and block lists</h2></div>' +
           '<p class="wb-hint">An entry overrides every source: allowed reads informational, blocked reads critical.</p>' +
           '<form id="st-list-add" class="wb-row">' +
             '<label class="sr-only" for="st-list-value">Indicator</label>' +
@@ -156,7 +156,7 @@
           const secret = (s) => (s && s.set ? "Set: " + esc(s.hint || "") + ". Leave empty to keep it." : "Not set");
           const value = (v) => ' value="' + esc(v || "") + '"';
           $("#st-trackers", root).innerHTML =
-            '<form class="sv-tracker" data-sink="jira"><h5>Jira' + (list(t.configured).includes("jira") ? " · ready" : "") + "</h5>" +
+            '<form class="sv-tracker" data-sink="jira"><h3>Jira' + (list(t.configured).includes("jira") ? " · ready" : "") + "</h3>" +
               field("st-jira-url", "Address", 'type="url" name="base_url" placeholder="https://acme.atlassian.net"' + value(jira.base_url)) +
               field("st-jira-email", "Account email", 'type="email" name="email" autocomplete="off"' + value(jira.email)) +
               field("st-jira-project", "Project key", 'type="text" name="project_key" placeholder="SOC"' + value(jira.project_key)) +
@@ -165,7 +165,7 @@
               '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Save Jira</button>' +
                 (jira.api_token && jira.api_token.set ? '<label class="sv-check"><input type="checkbox" name="remove_secret"> Remove the token</label>' : "") +
               "</div></form>" +
-            '<form class="sv-tracker sv-gap" data-sink="servicenow"><h5>ServiceNow' + (list(t.configured).includes("servicenow") ? " · ready" : "") + "</h5>" +
+            '<form class="sv-tracker sv-gap" data-sink="servicenow"><h3>ServiceNow' + (list(t.configured).includes("servicenow") ? " · ready" : "") + "</h3>" +
               field("st-sn-url", "Address", 'type="url" name="base_url" placeholder="https://acme.service-now.com"' + value(sn.base_url)) +
               field("st-sn-user", "User", 'type="text" name="user" autocomplete="off"' + value(sn.user)) +
               field("st-sn-table", "Table", 'type="text" name="table"' + value(sn.table)) +
@@ -330,9 +330,9 @@
       title: "Team",
       sub: "Who works in this workspace, and as what.",
       body: () => !isAdmin() ? adminOnly("manage the team") :
-        '<section class="card panel" aria-labelledby="tm-h"><div class="panel-head"><h4 id="tm-h">Members</h4></div>' +
+        '<section class="card panel" aria-labelledby="tm-h"><div class="panel-head"><h2 id="tm-h">Members</h2></div>' +
           '<div id="tm-list">' + loading + "</div>" + statusLine("tm-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="tm-add-h"><div class="panel-head"><h4 id="tm-add-h">Add a member</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="tm-add-h"><div class="panel-head"><h2 id="tm-add-h">Add a member</h2></div>' +
           '<p class="wb-hint">You set their first password; they choose their own when they first sign in.</p>' +
           '<form id="tm-add" class="sv-grid">' +
             field("tm-username", "Username", 'type="text" name="username" required maxlength="64" autocapitalize="none" spellcheck="false" autocomplete="off"',
@@ -345,7 +345,7 @@
             '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Add member</button></div></form>' +
           statusLine("tm-add-status") + "</section>" +
         (organization()
-          ? '<section class="card panel sv-gap" aria-labelledby="tm-inv-h"><div class="panel-head"><h4 id="tm-inv-h">Invite someone</h4></div>' +
+          ? '<section class="card panel sv-gap" aria-labelledby="tm-inv-h"><div class="panel-head"><h2 id="tm-inv-h">Invite someone</h2></div>' +
               '<p class="wb-hint">A link for one person, good for seven days: they choose their own username and password.</p>' +
               '<form id="tm-invite" class="wb-row">' +
                 '<label class="sr-only" for="tm-inv-role">Role</label>' +
@@ -522,7 +522,7 @@
       title: "API tokens",
       sub: "For scripts and integrations: scoped, expiring, revocable.",
       body: () => !isAdmin() ? adminOnly("manage API tokens") :
-        '<section class="card panel" aria-labelledby="tk-new-h"><div class="panel-head"><h4 id="tk-new-h">New token</h4></div>' +
+        '<section class="card panel" aria-labelledby="tk-new-h"><div class="panel-head"><h2 id="tk-new-h">New token</h2></div>' +
           '<form id="tk-new" class="sv-grid">' +
             field("tk-name", "Name", 'type="text" name="name" required maxlength="64" autocomplete="off" placeholder="splunk-forwarder"') +
             '<div class="sv-field"><label class="label-xs" for="tk-scope">Scope</label>' +
@@ -533,7 +533,7 @@
             field("tk-days", "Expires after (days)", 'type="number" name="expires_in_days" min="1" max="730" inputmode="numeric" placeholder="never"') +
             '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Create token</button></div></form>' +
           '<div id="tk-once" hidden></div>' + statusLine("tk-new-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="tk-h"><div class="panel-head"><h4 id="tk-h">Tokens</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="tk-h"><div class="panel-head"><h2 id="tk-h">Tokens</h2></div>' +
           '<div id="tk-list">' + loading + "</div>" + statusLine("tk-status") + "</section>",
       mount(root, ctx) {
         if (!isAdmin()) return null;
@@ -615,7 +615,7 @@
       title: "Audit log",
       sub: "Who did what, in a chain that shows any edit.",
       body: () =>
-        '<section class="card panel" aria-labelledby="au-h"><div class="panel-head"><h4 id="au-h">Records</h4>' +
+        '<section class="card panel" aria-labelledby="au-h"><div class="panel-head"><h2 id="au-h">Records</h2>' +
           (isAdmin() ? '<button type="button" class="btn btn-light btn-sm" id="au-verify">Verify the chain</button>' : "") + "</div>" +
           (isAdmin() ? "" : '<p class="wb-hint">You see your own actions; an admin sees the whole workspace.</p>') +
           '<p class="wb-hint" id="au-verdict" role="status" aria-live="polite"></p>' +
@@ -691,7 +691,7 @@
       title: "Your profile",
       sub: "Your name, your email and your password.",
       body: () =>
-        '<section class="card panel" aria-labelledby="pf-h"><div class="panel-head"><h4 id="pf-h">You</h4></div>' +
+        '<section class="card panel" aria-labelledby="pf-h"><div class="panel-head"><h2 id="pf-h">You</h2></div>' +
           '<p class="wb-hint" id="pf-who"></p>' +
           '<form id="pf-form" class="sv-grid">' +
             field("pf-name", "Display name", 'type="text" name="display_name" maxlength="120" autocomplete="name"') +
@@ -702,7 +702,7 @@
               "Needed to change the email address, since a reset link goes there.") +
             '<div class="wb-row"><button type="submit" class="btn btn-dark btn-sm">Save</button></div></form>' +
           statusLine("pf-status") + "</section>" +
-        '<section class="card panel sv-gap" aria-labelledby="pf-pw-h"><div class="panel-head"><h4 id="pf-pw-h">Password</h4></div>' +
+        '<section class="card panel sv-gap" aria-labelledby="pf-pw-h"><div class="panel-head"><h2 id="pf-pw-h">Password</h2></div>' +
           '<form id="pf-password" class="sv-grid">' +
             field("pf-current", "Current password", 'type="password" name="current_password" required maxlength="1024" autocomplete="current-password"') +
             field("pf-new", "New password", 'type="password" name="new_password" required minlength="12" maxlength="1024" autocomplete="new-password"',
@@ -783,7 +783,7 @@
       body: () => !isOwner()
         ? '<section class="card panel">' + emptyState("Only the owner of this server can change it",
             "The owner set it up; ask them.") + "</section>"
-        : '<section class="card panel" aria-labelledby="sv-srv-h"><div class="panel-head"><h4 id="sv-srv-h">Sign-up and budgets</h4></div>' +
+        : '<section class="card panel" aria-labelledby="sv-srv-h"><div class="panel-head"><h2 id="sv-srv-h">Sign-up and budgets</h2></div>' +
             '<div class="wb-hint" id="sv-srv-now">' + loading + "</div>" +
             '<form id="sv-srv" class="sv-grid">' +
               '<label class="sv-check sv-wide-check"><input type="checkbox" name="signup" id="sv-srv-signup"> ' +

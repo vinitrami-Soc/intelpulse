@@ -124,10 +124,16 @@ jobs:
       # node_modules, a reviewer opens the file. Playwright is installed out of
       # tree and handed to the specs through PLAYWRIGHT_MODULE, which they
       # already support, so that stays true.
+      - name: Keep the browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.56.1-chromium-ubuntu-24.04
       - name: Install Playwright
+        # without --with-deps: the runner has what Chromium needs, and apt once took ten minutes to say so
         run: |
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.56.1
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install chromium
 
       - name: Serve web/
         run: |
@@ -149,6 +155,55 @@ jobs:
           INTELPULSE_URL: http://127.0.0.1:8123/
         run: node web/tests/${{ matrix.spec.file }}
 
+  devices:
+    # every view on eleven sizes of screen, in the three engines every browser is built on: Chromium
+    # (Chrome, Edge, Samsung Internet), Gecko (Firefox) and WebKit (Safari, and every browser on an iPhone)
+    name: every view, every screen · ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Keep the browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.56.1-${{ matrix.engine }}-ubuntu-24.04
+      - name: Install Playwright and axe-core
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.56.1 axe-core@4.14.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install "$ENGINE"
+          if [ "$ENGINE" != chromium ]; then sudo "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install-deps "$ENGINE"; fi
+      - name: Serve web/
+        run: |
+          # nohup + a log file: a background process still holding the step's
+          # stdout can keep the step from ever finishing.
+          nohup python3 -m http.server 8123 --bind 127.0.0.1 --directory web \
+            > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:8123/; then exit 0; fi
+            sleep 1
+          done
+          echo "the static server never came up"
+          cat "$RUNNER_TEMP/serve.log"
+          exit 1
+
+      - name: Test
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.mjs
+          INTELPULSE_URL: http://127.0.0.1:8123/
+          BROWSER: ${{ matrix.engine }}
+          AXE: ${{ runner.temp }}/pw/node_modules/axe-core/axe.min.js
+        run: node web/tests/devices.spec.mjs
+
   server:
     name: browser · server mode · setup, sign-in, triage
     # The other browser jobs run the static demo. This one runs the same pages
@@ -169,10 +224,16 @@ jobs:
       - name: Install the server
         working-directory: backend
         run: pip install -r requirements.txt
+      - name: Keep the browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.56.1-chromium-ubuntu-24.04
       - name: Install Playwright
+        # without --with-deps: the runner has what Chromium needs, and apt once took ten minutes to say so
         run: |
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.56.1
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install chromium
       - name: Start a new server
         working-directory: backend
         run: |

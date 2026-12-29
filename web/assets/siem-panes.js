@@ -226,12 +226,12 @@
     title: "Overview",
     sub: () => "What your logs show, over the last " + lookbehind(hours()) + ".",
     body: () => '<div class="kpis" id="ov-kpis" aria-busy="true">' + Array.from({ length: 4 }, () => '<article class="card kpi">' + bars(3) + "</article>").join("") + "</div>" +
-      '<div class="panel-row"><section class="card panel" aria-labelledby="ov-a"><div class="panel-head"><h4 id="ov-a">New alerts</h4><a class="wb-link push" href="#/console/alerts">All alerts</a></div><div id="ov-alerts">' + bars(4) + "</div>" +
-        '<div class="panel-head sub-head"><h4>Events</h4><a class="wb-link push" href="#/console/search">Search them</a></div><div id="ov-events">' + bars(4) + "</div></section>" +
-      '<section class="card panel" aria-labelledby="ov-r"><div class="panel-head"><h4 id="ov-r">Most at risk</h4><a class="wb-link push" href="#/console/entities">Everything</a></div><div id="ov-risk">' + bars(6) + "</div></section></div>" +
-      '<section class="card panel" aria-labelledby="ov-c"><div class="panel-head"><h4 id="ov-c">Where in an attack</h4><a class="wb-link push" href="#/console/detections/coverage">Coverage</a></div><div id="ov-chain">' + bars(2) + "</div></section>" +
-      '<div class="panel-row"><section class="card panel" aria-labelledby="ov-n"><div class="panel-head"><h4 id="ov-n">Needs someone</h4></div><div id="ov-queue">' + bars(5) + "</div></section>" +
-      '<section class="card panel" aria-labelledby="ov-l"><div class="panel-head"><h4 id="ov-l">Rules that fired</h4></div><div id="ov-rules">' + bars(5) + "</div></section></div>",
+      '<div class="panel-row"><section class="card panel" aria-labelledby="ov-a"><div class="panel-head"><h2 id="ov-a">New alerts</h2><a class="wb-link push" href="#/console/alerts">All alerts</a></div><div id="ov-alerts">' + bars(4) + "</div>" +
+        '<div class="panel-head sub-head"><h2>Events</h2><a class="wb-link push" href="#/console/search">Search them</a></div><div id="ov-events">' + bars(4) + "</div></section>" +
+      '<section class="card panel" aria-labelledby="ov-r"><div class="panel-head"><h2 id="ov-r">Most at risk</h2><a class="wb-link push" href="#/console/entities">Everything</a></div><div id="ov-risk">' + bars(6) + "</div></section></div>" +
+      '<section class="card panel" aria-labelledby="ov-c"><div class="panel-head"><h2 id="ov-c">Where in an attack</h2><a class="wb-link push" href="#/console/detections/coverage">Coverage</a></div><div id="ov-chain">' + bars(2) + "</div></section>" +
+      '<div class="panel-row"><section class="card panel" aria-labelledby="ov-n"><div class="panel-head"><h2 id="ov-n">Needs someone</h2></div><div id="ov-queue">' + bars(5) + "</div></section>" +
+      '<section class="card panel" aria-labelledby="ov-l"><div class="panel-head"><h2 id="ov-l">Rules that fired</h2></div><div id="ov-rules">' + bars(5) + "</div></section></div>",
     mount(root, ctx) {
       const view = life();
       let busy = false;
@@ -308,7 +308,7 @@
 
   /* A server that has not been sent a log yet: say how, rather than draw zeros. */
   function nothingYet(root, view, ctx) {
-    root.innerHTML = '<section class="card panel first-run"><h4>No logs yet</h4><p>Send this workspace its first logs and the detections start on them at once. Or load three days of a made-up company to see it work; one press takes it out again.</p>' +
+    root.innerHTML = '<section class="card panel first-run"><h2>No logs yet</h2><p>Send this workspace its first logs and the detections start on them at once. Or load three days of a made-up company to see it work; one press takes it out again.</p>' +
       '<div class="wb-row"><a class="btn btn-dark" href="#/console/logs">Send logs' + icon("i-arrow") + '</a><button type="button" class="btn btn-light" data-sample>Load the sample days</button></div><p class="wb-hint" id="first-note" role="status"></p></section>';
     view.on($("[data-sample]", root), "click", async (event) => {
       event.target.disabled = true;
@@ -436,7 +436,7 @@
         const lasted = a.last - a.first, joins = others.find((s) => s.case_id && active(s));
         return back("alerts", "Alerts", keep()) +
           '<header class="dt-head"><div class="dt-line">' + badge(a.level) + '<span class="st ' + esc(a.status) + '">' + esc(statusText(a)) + "</span>" + (a.sample ? '<span class="st">sample data</span>' : "") + '<span class="mono dt-id">#' + whole(a.id) + "</span></div>" +
-            "<h4>" + esc(a.title) + "</h4>" +
+            "<h2>" + esc(a.title) + "</h2>" +
             '<p class="dt-what">' + plural(a.count, "event") + (lasted > SECOND ? " in " + span(lasted) : "") + ", " + time(a.first, at(a.first, true)) + (lasted > SECOND ? " to " + time(a.last, clock(a.last, true)) : "") +
               (whole(a.distinct) > 1 && rule.field ? ", " + number(a.distinct) + " different " + esc(FIELD_NAMES[rule.field] || rule.field).toLowerCase() + " values" : "") + ". " + esc(rule.description || "") + "</p>" +
             '<div class="dt-acts">' + (a.status === "open" ? '<button type="button" class="btn btn-dark btn-sm" data-do="acknowledged">Acknowledge</button>' : "") +
@@ -445,13 +445,13 @@
               (a.case_id ? '<a class="btn btn-light btn-sm" href="' + esc(place("cases", [a.case_id])) + '">Its case</a>' : '<button type="button" class="btn btn-light btn-sm" data-case>Open a case</button>' +
                 (joins ? '<button type="button" class="btn btn-light btn-sm" data-case="' + esc(joins.case_id) + '" title="' + esc("The case of “" + joins.title + "”") + '">Add to the related case</button>' : "")) + "</div>" +
             '<p class="wb-hint" id="dt-note" role="status"></p></header>' +
-          '<section class="dt-sec"><h5>Involved</h5><div class="ents">' + objects(a.entities).map((e) => entity(e.kind, e.name)).join("") + (objects(a.entities).length ? "" : '<span class="wb-hint">' + esc(groupText(a.group)) + "</span>") + "</div></section>" +
-          (list(rule.respond).length ? '<section class="dt-sec"><h5>What to do</h5><ol class="steps">' + list(rule.respond).map((step) => "<li>" + esc(step) + "</li>").join("") + "</ol></section>" : "") +
-          (others.length ? '<section class="dt-sec"><h5>What else happened, within a day</h5><ol class="story">' + story.map((s) => "<li" + (s.id === a.id ? ' class="here"' : "") + '><i class="lv-' + esc(s.level) + '"></i>' + time(s.first, at(s.first)) +
+          '<section class="dt-sec"><h3>Involved</h3><div class="ents">' + objects(a.entities).map((e) => entity(e.kind, e.name)).join("") + (objects(a.entities).length ? "" : '<span class="wb-hint">' + esc(groupText(a.group)) + "</span>") + "</div></section>" +
+          (list(rule.respond).length ? '<section class="dt-sec"><h3>What to do</h3><ol class="steps">' + list(rule.respond).map((step) => "<li>" + esc(step) + "</li>").join("") + "</ol></section>" : "") +
+          (others.length ? '<section class="dt-sec"><h3>What else happened, within a day</h3><ol class="story">' + story.map((s) => "<li" + (s.id === a.id ? ' class="here"' : "") + '><i class="lv-' + esc(s.level) + '"></i>' + time(s.first, at(s.first)) +
             (s.id === a.id ? "<b>" + esc(s.title) + "</b>" : '<a href="' + esc(place("alerts", [s.id], keep())) + '">' + esc(s.title) + "</a>") + "<small>" + esc([(s.techniques[0] || {}).tactic, groupText(s.group)].filter(Boolean).join(" · ")) + "</small></li>").join("") + "</ol></section>" : "") +
-          '<section class="dt-sec"><h5>The events' + (objects(a.events).length < whole(a.count) ? ", " + number(objects(a.events).length) + " of " + number(a.count) : "") + '</h5><div class="evs">' + objects(a.events).map((e) => eventRow(e, opened.includes(String(e.id)))).join("") + "</div>" +
+          '<section class="dt-sec"><h3>The events' + (objects(a.events).length < whole(a.count) ? ", " + number(objects(a.events).length) + " of " + number(a.count) : "") + '</h3><div class="evs">' + objects(a.events).map((e) => eventRow(e, opened.includes(String(e.id)))).join("") + "</div>" +
             (whole(a.events_gone) ? '<p class="wb-hint">' + plural(a.events_gone, "event") + " past the days this workspace keeps.</p>" : "") + "</section>" +
-          '<section class="dt-sec"><h5>Found by</h5><p><a class="wb-link" href="' + esc(place("detections", [a.rule_id])) + '">' + esc(rule.title || a.rule_id) + "</a></p>" +
+          '<section class="dt-sec"><h3>Found by</h3><p><a class="wb-link" href="' + esc(place("detections", [a.rule_id])) + '">' + esc(rule.title || a.rule_id) + "</a></p>" +
             '<div class="wb-chips">' + objects(a.techniques).map(technique).join("") + "</div>" +
             (list(rule.falsepositives).length ? '<p class="wb-hint">Harmless when: ' + esc(list(rule.falsepositives).join("; ")) + ".</p>" : "") + "</section>";
       }
@@ -543,7 +543,7 @@
     title: "Search",
     sub: "Every event, by field, by words, or counted.",
     body: () => '<section class="card panel q-card"><form id="q-form" role="search"><div class="q-box"><label class="sr-only" for="q-in">Search events</label>' +
-        '<textarea id="q-in" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="user:alice outcome:failure" role="combobox" aria-expanded="false" aria-controls="q-hints" aria-autocomplete="list"></textarea>' +
+        '<textarea id="q-in" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="user:alice outcome:failure" aria-controls="q-hints" aria-autocomplete="list"></textarea>' +
         '<ul class="q-hints" id="q-hints" role="listbox" aria-label="Suggestions" hidden></ul></div><button type="submit" class="btn btn-dark">Search</button></form>' +
         '<p class="wb-error" id="q-error" role="alert" hidden></p>' +
         '<div class="q-tools" id="q-tools"></div></section>' +
@@ -603,12 +603,12 @@
         if (button && !found.next) button.remove(); else if (button) button.disabled = false;
       }
       function results(r) {
-        const head = '<section class="card panel"><div class="panel-head"><h4>' + (r.capped ? "More than " : "") + plural(r.total, "event") + '</h4><span class="wb-hint push">' + whole(r.took_ms) + " ms</span></div>" + (whole(r.total) ? '<div id="q-chart"></div>' : emptyState("Nothing matches", q() ? "Try a longer time range, or fewer words." : "No events in this window.")) + "</section>";
+        const head = '<section class="card panel"><div class="panel-head"><h2>' + plural(r.total, "event") + '</h2><span class="wb-hint push">' + whole(r.took_ms) + " ms</span></div>" + (whole(r.total) ? '<div id="q-chart"></div>' : emptyState("Nothing matches", q() ? "Try a longer time range, or fewer words." : "No events in this window.")) + "</section>";
         if (r.stats) return head + stats(r.stats);
         if (!whole(r.total)) return head;
         const words = marks();
         return head + '<div class="q-grid"><details class="card panel facet-fold"' + (ctx.wide() ? " open" : "") + '><summary>Common values</summary><div class="facets">' + Object.entries(r.facets || {}).map(([name, values]) => { const most = values[0][1];
-            return "<div><h5>" + esc(FIELD_NAMES[name] || name) + "</h5><ul>" + values.map(([v, n]) => '<li><button type="button" data-only="' + esc(name) + '" data-value="' + esc(v) + '" title="Only ' + esc(v) + '"><span>' + esc(v) + "</span><em>" + compact(n) + '</em><i style="width:' + Math.round((n / most) * 100) + '%"></i></button>' +
+            return "<div><h3>" + esc(FIELD_NAMES[name] || name) + "</h3><ul>" + values.map(([v, n]) => '<li><button type="button" data-only="' + esc(name) + '" data-value="' + esc(v) + '" title="Only ' + esc(v) + '"><span>' + esc(v) + "</span><em>" + compact(n) + '</em><i style="width:' + Math.round((n / most) * 100) + '%"></i></button>' +
               '<button type="button" class="out" data-not="' + esc(name) + '" data-value="' + esc(v) + '" aria-label="' + esc("Leave out " + v) + '" title="Leave out">' + icon("i-minus") + "</button></li>").join("") + "</ul></div>"; }).join("") + "</div></details>" +
           '<section class="card panel" aria-label="Events"><div class="evs">' + r.events.map((e) => eventRow(e, false, words)).join("") + "</div>" + (r.next ? '<button type="button" class="btn btn-light btn-sm more" data-older>Older events</button>' : "") + "</section></div>";
       }
@@ -649,11 +649,10 @@
         }
         hint = -1;
         box.hidden = !found.length;
-        input.setAttribute("aria-expanded", String(Boolean(found.length)));
         input.removeAttribute("aria-activedescendant");
         box.innerHTML = found.map((h, i) => '<li role="option" id="q-hint-' + i + '" data-put="' + esc(h.put) + '" data-cut="' + h.cut + '"><span class="mono">' + esc(h.label) + "</span>" + (h.note ? "<small>" + esc(h.note) + "</small>" : "") + "</li>").join("");
       }
-      const closeHints = () => { $("#q-hints", root).hidden = true; input.setAttribute("aria-expanded", "false"); hint = -1; };
+      const closeHints = () => { $("#q-hints", root).hidden = true; hint = -1; };
       function take(li) {
         const end = input.selectionStart, start = end - Number(li.dataset.cut);
         input.setRangeText(li.dataset.put, start, end, "end");
@@ -766,26 +765,26 @@
       function detail(r) {
         const query = r.where ? E.write(r.where) : "";
         const exceptions = list(r.exceptions);
-        return back("detections", "Rules") + '<header class="dt-head"><div class="dt-line">' + badge(r.level) + '<span class="st ' + (r.enabled ? "acknowledged" : "closed") + '">' + (r.enabled ? "On" : "Off") + '</span><span class="mono dt-id">' + esc(r.id) + "</span></div><h4>" + esc(r.title) + '</h4><p class="dt-what">' + esc(r.description || "A search saved as a detection.") + "</p>" +
+        return back("detections", "Rules") + '<header class="dt-head"><div class="dt-line">' + badge(r.level) + '<span class="st ' + (r.enabled ? "acknowledged" : "closed") + '">' + (r.enabled ? "On" : "Off") + '</span><span class="mono dt-id">' + esc(r.id) + "</span></div><h2>" + esc(r.title) + '</h2><p class="dt-what">' + esc(r.description || "A search saved as a detection.") + "</p>" +
             '<div class="dt-acts">' + (canEdit ? '<button type="button" class="btn ' + (r.enabled ? "btn-light" : "btn-dark") + ' btn-sm" data-enable="' + !r.enabled + '">' + (r.enabled ? "Turn off" : "Turn on") + "</button>" +
               '<select class="wb-field sv-select" data-set-level aria-label="Level">' + LEVELS.map((l) => '<option value="' + l + '"' + (l === r.level ? " selected" : "") + ">" + l + (l === r.default_level ? " (its own)" : "") + "</option>").join("") + "</select>" : "") +
               '<a class="btn btn-light btn-sm" href="' + esc(place("alerts", [], { status: "all", rule: r.id })) + '">' + plural(r.alerts_7d, "alert") + " in 7 days</a>" +
               (canEdit && !r.builtin ? '<button type="button" class="btn btn-light btn-sm" data-delete>Delete</button>' : "") + '</div><p class="wb-hint" id="dt-note" role="status"></p></header>' +
-          '<section class="dt-sec"><h5>It looks for</h5>' + (r.kind === "correlation" ? '<p class="logic">' + inWords(r, titles) + "</p>" : r.kind === "platform" ? '<p class="logic">Something the server notices by itself, not an event.</p>'
+          '<section class="dt-sec"><h3>It looks for</h3>' + (r.kind === "correlation" ? '<p class="logic">' + inWords(r, titles) + "</p>" : r.kind === "platform" ? '<p class="logic">Something the server notices by itself, not an event.</p>'
             : '<pre class="logic-q"><code>' + esc(query) + "</code></pre>" + '<div class="wb-row"><a class="btn btn-light btn-sm" href="' + esc(searchFor(query)) + '">Search for it</a></div>') +
             (list(r.group_by).length ? '<p class="wb-hint">One alert for each ' + esc(list(r.group_by).map((g) => (FIELD_NAMES[g] || g).toLowerCase()).join(", ")) + "; repeats within " + seconds(r.fold) + " join it.</p>" : "") + "</section>" +
-          (objects(r.techniques).length ? '<section class="dt-sec"><h5>ATT&amp;CK</h5><div class="wb-chips">' + r.techniques.map(technique).join("") + "</div></section>" : "") +
-          (list(r.respond).length ? '<section class="dt-sec"><h5>What to do when it fires</h5><ol class="steps">' + r.respond.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol></section>" : "") +
-          (r.kind === "platform" ? "" : '<section class="dt-sec"><h5>Exceptions</h5>' + (exceptions.length ? '<ul class="exc">' + exceptions.map((e, i) => '<li><code class="mono">' + esc(e.query) + "</code><small>" + esc([e.note, e.by].filter(Boolean).join(" · ")) + "</small>" + (canEdit ? '<button type="button" class="round-btn" data-exc-off="' + i + '" aria-label="Remove this exception">' + icon("i-close") + "</button>" : "") + "</li>").join("") + "</ul>" : '<p class="wb-hint">None. An exception is a search: events it matches never raise this alert.</p>') +
+          (objects(r.techniques).length ? '<section class="dt-sec"><h3>ATT&amp;CK</h3><div class="wb-chips">' + r.techniques.map(technique).join("") + "</div></section>" : "") +
+          (list(r.respond).length ? '<section class="dt-sec"><h3>What to do when it fires</h3><ol class="steps">' + r.respond.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol></section>" : "") +
+          (r.kind === "platform" ? "" : '<section class="dt-sec"><h3>Exceptions</h3>' + (exceptions.length ? '<ul class="exc">' + exceptions.map((e, i) => '<li><code class="mono">' + esc(e.query) + "</code><small>" + esc([e.note, e.by].filter(Boolean).join(" · ")) + "</small>" + (canEdit ? '<button type="button" class="round-btn" data-exc-off="' + i + '" aria-label="Remove this exception">' + icon("i-close") + "</button>" : "") + "</li>").join("") + "</ul>" : '<p class="wb-hint">None. An exception is a search: events it matches never raise this alert.</p>') +
             (canEdit ? '<form class="exc-new"><label class="sr-only" for="exc-q">Events to leave out</label><input class="wb-field mono" id="exc-q" required maxlength="2000" placeholder="src:10.20.0.0/16" spellcheck="false" autocomplete="off"><label class="sr-only" for="exc-n">Why</label><input class="wb-field" id="exc-n" maxlength="300" placeholder="Why" autocomplete="off"><button class="btn btn-light btn-sm">Add</button></form>' : "") + "</section>") +
-          (list(r.falsepositives).length ? '<section class="dt-sec"><h5>Harmless when</h5><ul class="plain">' + r.falsepositives.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></section>" : "") +
-          (list(r.references).length ? '<section class="dt-sec"><h5>Read more</h5><ul class="plain">' + r.references.map((u) => (safeUrl(u) ? '<li><a class="wb-link" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(u)) + '">' + esc(u.replace(/^https?:\/\//, "")) + "</a></li>" : "")).join("") + "</ul></section>" : "") +
+          (list(r.falsepositives).length ? '<section class="dt-sec"><h3>Harmless when</h3><ul class="plain">' + r.falsepositives.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></section>" : "") +
+          (list(r.references).length ? '<section class="dt-sec"><h3>Read more</h3><ul class="plain">' + r.references.map((u) => (safeUrl(u) ? '<li><a class="wb-link" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(u)) + '">' + esc(u.replace(/^https?:\/\//, "")) + "</a></li>" : "")).join("") + "</ul></section>" : "") +
           '<p class="wb-hint dt-from">From ' + esc(SOURCES_OF[r.source] || r.source || "the built-in pack") + (r.author ? ", by " + esc(r.author) : "") + ".</p>";
       }
 
       function composer() {
         const given = ctx.query().get("q") || "";
-        return back("detections", "Rules") + '<header class="dt-head"><h4>New detection</h4><p class="dt-what">Write what to look for as a search. Try it on the last days before you keep it.</p></header>' +
+        return back("detections", "Rules") + '<header class="dt-head"><h2>New detection</h2><p class="dt-what">Write what to look for as a search. Try it on the last days before you keep it.</p></header>' +
           '<form id="nr" class="nr"><div class="tabs small" role="group" aria-label="Written as"><button type="button" data-as="query" aria-pressed="true">A search</button><button type="button" data-as="sigma" aria-pressed="false">Sigma</button></div>' +
           '<div data-part="query"><label class="label-xs" for="nr-t">Title</label><input class="wb-field" id="nr-t" maxlength="200" minlength="3" placeholder="Curl run as root">' +
             '<label class="label-xs" for="nr-q">It looks for</label><textarea class="wb-field mono" id="nr-q" rows="3" maxlength="4000" spellcheck="false" placeholder="cmd:*curl* and user.target.name:root">' + esc(given) + "</textarea>" +
@@ -818,8 +817,8 @@
           if (!cell.rules.has(r.id)) { cell.rules.set(r.id, r); cell.alerts += whole(r.alerts_7d); }
         })));
         const most = Math.max(1, ...per.flatMap((m) => Array.from(m.values(), (c) => c.alerts))), covered = new Set(per.flatMap((m) => Array.from(m.keys()))), named = new Set(rules.flatMap((r) => r.techniques.map((t) => t.id)));
-        $("#dn-body", root).innerHTML = '<section class="card panel"><div class="panel-head"><h4>' + plural(named.size, "technique") + " covered" + (named.size > covered.size ? ", shown as " + number(covered.size) + " with their sub-techniques" : "") + "</h4>" + '<ul class="ch-key push"><li><i class="cov0"></i>A rule watches</li><li><i class="ramp1"></i>Seen this week</li><li><i class="ramp5"></i>Seen most</li></ul></div>' +
-          '<div class="cov" tabindex="0" role="group" aria-label="Techniques by tactic, scrollable">' + TACTICS.map((tactic, i) => '<div class="cov-col"><h5>' + esc(tactic) + "<em>" + per[i].size + "</em></h5>" + Array.from(per[i].values()).sort((a, b) => b.alerts - a.alerts || (a.id < b.id ? -1 : 1)).map((c) =>
+        $("#dn-body", root).innerHTML = '<section class="card panel"><div class="panel-head"><h2>' + plural(named.size, "technique") + " covered" + (named.size > covered.size ? ", shown as " + number(covered.size) + " with their sub-techniques" : "") + "</h2>" + '<ul class="ch-key push"><li><i class="cov0"></i>A rule watches</li><li><i class="ramp1"></i>Seen this week</li><li><i class="ramp5"></i>Seen most</li></ul></div>' +
+          '<div class="cov" tabindex="0" role="group" aria-label="Techniques by tactic, scrollable">' + TACTICS.map((tactic, i) => '<div class="cov-col"><h3>' + esc(tactic) + "<em>" + per[i].size + "</em></h3>" + Array.from(per[i].values()).sort((a, b) => b.alerts - a.alerts || (a.id < b.id ? -1 : 1)).map((c) =>
             '<a class="cov-cell ' + (c.alerts ? "ramp" + Math.max(1, Math.ceil((c.alerts / most) * 5)) : "cov0") + '" href="' + esc(place("detections", c.rules.size === 1 ? [Array.from(c.rules.keys())[0]] : [], c.rules.size === 1 ? {} : { find: c.id })) + '" title="' + esc(Array.from(c.rules.values(), (r) => r.title).join("\n")) + '"><b>' + esc(c.name) + "</b><span>" + esc(c.id) + " · " + plural(c.rules.size, "rule") + (c.alerts ? " · " + plural(c.alerts, "alert") : "") + "</span></a>").join("") + (per[i].size ? "" : '<p class="wb-hint">No rule yet</p>') + "</div>").join("") +
           '</div><p class="wb-hint">ATT&amp;CK Enterprise ' + esc(E.attack.version) + ". A technique with no cell has no rule here: that is a gap to know about, not a promise that nothing happened.</p></section>";
       }
@@ -938,14 +937,14 @@
       function detail(e) {
         const parts = objects(e.risk.parts), score = whole(e.risk.score);
         const why = !parts.length ? "No alert counts against it." : score >= 80 ? "Treat it as compromised until shown otherwise." : score >= 50 ? "Several things point at it. Look today." : score >= 25 ? "Worth a look when there is time." : "Little points at it.";
-        return back("entities", "Entities") + '<header class="dt-head en-head"><div class="en-score"><b>' + score + "</b><span>risk, of 100</span></div><div><div class=\"dt-line\"><span class=\"st\">" + icon(KIND_ICON[e.kind]) + esc(KIND[e.kind] || "") + "</span></div><h4>" + esc(e.name) + '</h4><p class="dt-what">' + why + "</p>" +
+        return back("entities", "Entities") + '<header class="dt-head en-head"><div class="en-score"><b>' + score + "</b><span>risk, of 100</span></div><div><div class=\"dt-line\"><span class=\"st\">" + icon(KIND_ICON[e.kind]) + esc(KIND[e.kind] || "") + "</span></div><h2>" + esc(e.name) + '</h2><p class="dt-what">' + why + "</p>" +
             '<div class="dt-acts"><a class="btn btn-dark btn-sm" href="' + esc(searchFor(query(e), { h: 168 })) + '">Its ' + plural(e.events, "event") + '</a><a class="btn btn-light btn-sm" href="' + esc(place("alerts", [], { status: "all", q: e.name })) + '">Its alerts</a>' +
             (e.kind === "ip" && !E.isPrivate(e.name) ? '<button type="button" class="btn btn-light btn-sm" data-lookup="' + esc(e.name) + '">Look it up</button>' : "") + "</div></div></header>" +
-          (parts.length ? '<section class="dt-sec"><h5>Why ' + score + '</h5><ul class="why">' + parts.map((p) => "<li><span>" + esc(p.title) + "</span>" + badge(p.level) + "<small>" + agoTag(p.last) + '</small><span class="tally-bar"><i class="lv-' + esc(p.level) + '" style="width:' + Math.round(p.p * 100) + '%"></i></span><b class="mono">' + Math.round(p.p * 100) + "%</b></li>").join("") + "</ul>" +
+          (parts.length ? '<section class="dt-sec"><h3>Why ' + score + '</h3><ul class="why">' + parts.map((p) => "<li><span>" + esc(p.title) + "</span>" + badge(p.level) + "<small>" + agoTag(p.last) + '</small><span class="tally-bar"><i class="lv-' + esc(p.level) + '" style="width:' + Math.round(p.p * 100) + '%"></i></span><b class="mono">' + Math.round(p.p * 100) + "%</b></li>").join("") + "</ul>" +
             '<p class="wb-hint">Each kind of alert counts once, at its strongest, and halves every two days. Together: 100 × (1 − ' + parts.slice(0, 4).map((p) => (1 - p.p).toFixed(2)).join(" × ") + (parts.length > 4 ? " × …" : "") + ") = " + score + ".</p></section>" : "") +
-          (whole(e.events) ? '<section class="dt-sec"><h5>Seven days of it</h5><div id="en-chart"></div></section>' : "") +
-          (objects(e.alerts).length ? '<section class="dt-sec"><h5>Alerts</h5><ol class="story">' + objects(e.alerts).slice().sort((a, b) => a.first - b.first).map((s) => '<li><i class="lv-' + esc(s.level) + '"></i>' + time(s.first) + '<a href="' + esc(place("alerts", [s.id], { status: "all" })) + '">' + esc(s.title) + "</a><small>" + esc(statusText(s)) + "</small></li>").join("") + "</ol></section>" : "") +
-          (Object.keys(e.facets || {}).length ? '<section class="dt-sec"><h5>In its events</h5><div class="facets inline">' + Object.entries(e.facets).filter(([name]) => !(e.kind === "host" && name === "host.name") && !(e.kind === "user" && name === "user.name")).map(([name, values]) => "<div><h5>" + esc(FIELD_NAMES[name] || name) + "</h5><ul>" + values.slice(0, 5).map(([v, n]) =>
+          (whole(e.events) ? '<section class="dt-sec"><h3>Seven days of it</h3><div id="en-chart"></div></section>' : "") +
+          (objects(e.alerts).length ? '<section class="dt-sec"><h3>Alerts</h3><ol class="story">' + objects(e.alerts).slice().sort((a, b) => a.first - b.first).map((s) => '<li><i class="lv-' + esc(s.level) + '"></i>' + time(s.first) + '<a href="' + esc(place("alerts", [s.id], { status: "all" })) + '">' + esc(s.title) + "</a><small>" + esc(statusText(s)) + "</small></li>").join("") + "</ol></section>" : "") +
+          (Object.keys(e.facets || {}).length ? '<section class="dt-sec"><h3>In its events</h3><div class="facets inline">' + Object.entries(e.facets).filter(([name]) => !(e.kind === "host" && name === "host.name") && !(e.kind === "user" && name === "user.name")).map(([name, values]) => "<div><h3>" + esc(FIELD_NAMES[name] || name) + "</h3><ul>" + values.slice(0, 5).map(([v, n]) =>
             '<li><button type="button" data-with="' + esc(query(e) + " and " + term(name, v)) + '"><span>' + esc(v) + "</span><em>" + compact(n) + '</em><i style="width:' + Math.round((n / values[0][1]) * 100) + '%"></i></button></li>').join("") + "</ul></div>").join("") + "</div></section>" : "");
       }
       view.on(root, "click", (event) => {
@@ -984,12 +983,12 @@
     title: "Log sources",
     sub: "Who sends what, and who has stopped.",
     body: () => '<div class="kpis" id="ls-kpis">' + Array.from({ length: 4 }, () => '<article class="card kpi">' + bars(3) + "</article>").join("") + "</div>" +
-      '<section class="card panel"><div class="panel-head"><h4>Sources</h4></div><div id="ls-table">' + bars(6) + "</div></section>" +
-      '<div class="panel-row even"><section class="card panel" aria-labelledby="ls-p"><div class="panel-head"><h4 id="ls-p">Paste any log</h4></div><p class="wb-hint">Lines, JSON or NDJSON. The format is recognised by itself, and the detections run on it at once.</p>' +
+      '<section class="card panel"><div class="panel-head"><h2>Sources</h2></div><div id="ls-table">' + bars(6) + "</div></section>" +
+      '<div class="panel-row even"><section class="card panel" aria-labelledby="ls-p"><div class="panel-head"><h2 id="ls-p">Paste any log</h2></div><p class="wb-hint">Lines, JSON or NDJSON. The format is recognised by itself, and the detections run on it at once.</p>' +
         '<form id="ls-form"><label class="sr-only" for="ls-in">Log lines</label><textarea class="wb-input" id="ls-in" spellcheck="false" placeholder="' + esc(EXAMPLE) + '"></textarea><div class="wb-row"><button class="btn btn-dark btn-sm">Read it</button><button type="button" class="btn btn-light btn-sm" data-example>Use an example</button>' +
         '<label class="btn btn-light btn-sm wb-file">Choose a file<input type="file" id="ls-file" class="sr-only"></label></div></form><div id="ls-said" role="status"></div></section>' +
-      '<section class="card panel" aria-labelledby="ls-h"><div class="panel-head"><h4 id="ls-h">Send logs all the time</h4></div><div id="ls-how"></div></section></div>' +
-      '<section class="card panel"><div class="panel-head"><h4>Formats it reads</h4></div><div class="wb-chips" id="ls-formats"></div><p class="wb-hint">Anything else is kept as text and can still be searched.</p></section>',
+      '<section class="card panel" aria-labelledby="ls-h"><div class="panel-head"><h2 id="ls-h">Send logs all the time</h2></div><div id="ls-how"></div></section></div>' +
+      '<section class="card panel"><div class="panel-head"><h2>Formats it reads</h2></div><div class="wb-chips" id="ls-formats"></div><p class="wb-hint">Anything else is kept as text and can still be searched.</p></section>',
     mount(root, ctx) {
       const view = life(), demo = !window.IntelPulseData.server, origin = demo ? "https://intel.example.org" : location.origin;
       let chosen = 0;

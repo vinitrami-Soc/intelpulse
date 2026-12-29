@@ -30,6 +30,7 @@ test-ui: ## browser security + UX tests (needs playwright; serve web/ on :8123 f
 	node web/tests/mobile.spec.mjs
 	node web/tests/security.spec.mjs
 	node web/tests/siem.spec.mjs
+	node web/tests/devices.spec.mjs   # AXE=…/axe.min.js adds the accessibility audit, BROWSER=firefox|webkit another engine
 
 test-server: ## the console against a real, new server on SQLite (needs playwright)
 	@rm -f /tmp/intelpulse-server-spec.db

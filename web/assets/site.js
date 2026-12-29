@@ -63,7 +63,7 @@
     let now = null, at = 0, last = 0, held = 0, running = !still, seen = false, chosen = false, timer = 0, lit = new Set();
 
     $("#st-pick").innerHTML = Sample.scenarios.map((s) => '<button type="button" data-scenario="' + s.id + '" aria-pressed="false">' + esc(s.title) + "</button>").join("");
-    chain.innerHTML = E.attack.tactics.map((t) => '<li title="' + esc(t) + '"><i></i><span>' + esc(t) + "</span></li>").join("");
+    chain.innerHTML = E.attack.tactics.map((t) => '<li title="' + esc(t) + '"><i></i><span>' + esc(t.replace(/(Recon|Develop|Exfil|Persis|Impair)(?=[a-z]{4})/g, "$1\u00ad")) + "</span></li>").join("");      // fifteen narrow columns: a long word may break
 
     function begin(id) {
       now = stage(Sample.scenarios.find((s) => s.id === id));

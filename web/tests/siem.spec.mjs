@@ -73,7 +73,7 @@ async function overview() {
 /* ─────────────────────────────────────────── working alerts */
 async function alerts() {
   const page = await open("alerts");
-  await page.waitForSelector(".dt-head h4");
+  await page.waitForSelector(".dt-head h2");
   const ids = () => page.$$eval(".split-list .al", (l) => l.map((x) => Number(x.dataset.id)));
   const list = await ids(), current = () => page.$eval('.al a[aria-current="true"]', (a) => Number(a.parentNode.dataset.id)).catch(() => 0);
   check("the most serious alert is open beside the list", (await current()) === list[0]);
@@ -116,7 +116,7 @@ async function alerts() {
   await until(page, (id) => document.querySelector("#sp-detail").dataset.id === String(id), open_.id);
   await page.click("[data-case]");
   await page.waitForSelector(".acts");
-  check("an alert opens its case", await until(page, (title) => /console\/cases\/[\w-]+$/.test(location.hash) && document.querySelector(".dt-head h4").textContent === title && document.querySelector(".story a").textContent === title, open_.title), open_.title);
+  check("an alert opens its case", await until(page, (title) => /console\/cases\/[\w-]+$/.test(location.hash) && document.querySelector(".dt-head h2").textContent === title && document.querySelector(".story a").textContent === title, open_.title), open_.title);
   const [file] = await Promise.all([page.waitForEvent("download"), page.click('[data-file="report"]')]);
   check("a case's report downloads", /^case-.+\.md$/.test(file.suggestedFilename()), file.suggestedFilename());
   const [bundle] = await Promise.all([page.waitForEvent("download"), page.click('[data-file="stix"]')]);
@@ -194,10 +194,10 @@ async function search() {
 /* ─────────────────────────────────────────── detections */
 async function detections() {
   const page = await open("detections");
-  await page.waitForSelector(".dt-head h4");
+  await page.waitForSelector(".dt-head h2");
   check("every built-in rule is listed", /^6\d rules/.test(await text(page, "#dn-count")), await text(page, "#dn-count"));
   await visit(page, "detections/win_encoded_powershell");
-  await until(page, () => /encoded command/.test(document.querySelector(".dt-head h4").textContent));
+  await until(page, () => /encoded command/.test(document.querySelector(".dt-head h2").textContent));
   check("a rule shows what it looks for as a search", /process\.command_line/.test(await text(page, ".logic-q")));
   await page.click('.dt-sec a[href*="#/console/search"]');
   check("which can be run", await until(page, () => /^#\/console\/search\?q=/.test(location.hash)));
@@ -229,7 +229,7 @@ async function detections() {
   await visit(page, "detections/coverage");
   await page.waitForSelector(".cov-cell");
   const names = await page.evaluate(() => { const E = window.IntelPulseSiemEngine, ids = new Set(E.rules.filter((r) => !r.silent).flatMap((r) => r.techniques.map((t) => E.describe(t).id))); return [ids.size, new Set([...ids].map((id) => id.split(".")[0])).size]; });
-  check("it counts techniques as the front page does, and says how it folds them", (await text(page, "#dn-body h4")).startsWith(names[0] + " techniques covered, shown as " + names[1] + " "), await text(page, "#dn-body h4"));
+  check("it counts techniques as the front page does, and says how it folds them", (await text(page, "#dn-body h2")).startsWith(names[0] + " techniques covered, shown as " + names[1] + " "), await text(page, "#dn-body h2"));
   check("coverage has every tactic, and a cell leads to its rules", (await page.$$(".cov-col")).length === 15 && await page.$$eval(".cov-cell", (c) => c.every((a) => a.getAttribute("href").startsWith("#/console/detections"))));
   await page.context().close();
 }
@@ -311,7 +311,7 @@ async function shell() {
   for (const [from, to] of Object.entries(forwards)) {
     await visit(page, from);
     await page.waitForTimeout(60);
-    if (!(await text(page, "#console-body h3")).startsWith(to)) lost.push(from + " → " + await text(page, "#console-body h3"));
+    if (!(await text(page, "#console-body h1")).startsWith(to)) lost.push(from + " → " + await text(page, "#console-body h1"));
   }
   check("an address from 2.x opens what replaced it", lost.length === 0, lost.join(", "));
   await page.click("#c-live");

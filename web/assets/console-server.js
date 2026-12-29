@@ -87,7 +87,7 @@
       sub: "Each indicator once, with its latest verdict.",
       body: () =>
         '<section class="card panel" aria-labelledby="sv-ind-h">' +
-          '<div class="panel-head"><h4 id="sv-ind-h">Indicators</h4></div>' +
+          '<div class="panel-head"><h2 id="sv-ind-h">Indicators</h2></div>' +
           '<form class="wb-row sv-filters" role="search" id="sv-search">' +
             '<label class="sr-only" for="sv-q">Search indicators</label>' +
             '<input class="wb-field" id="sv-q" type="search" name="q" maxlength="200" autocomplete="off" placeholder="Part of an address, domain or hash">' +
@@ -177,7 +177,7 @@
 
   function campaignCases(c) {
     return '<section class="card panel sv-card sv-gap" aria-labelledby="sv-cc-h">' +
-      '<div class="panel-head"><h4 id="sv-cc-h">Its cases</h4>' + badge(c.verdict) + "</div>" +
+      '<div class="panel-head"><h2 id="sv-cc-h">Its cases</h2>' + badge(c.verdict) + "</div>" +
       '<p class="wb-hint">' + count(c.case_count, "case") + ", " + esc(when(c.first_seen)) + " to " + esc(when(c.last_seen)) + ". Shared: " +
         objects(c.links).slice(0, 6).map((l) => "<strong>" + esc(l.value) + "</strong> (" + esc(l.kind) + ", " +
           count(list(l.cases).length, "case") + ")").join(", ") + ".</p>" +
@@ -253,10 +253,10 @@
       sub: "What each source answered this week.",
       body: () =>
         '<section class="card panel" aria-labelledby="sv-src-h">' +
-          '<div class="panel-head"><h4 id="sv-src-h">This workspace\'s sources, last 7 days</h4></div>' +
+          '<div class="panel-head"><h2 id="sv-src-h">This workspace\'s sources, last 7 days</h2></div>' +
           '<div id="sv-sources">' + loading + "</div></section>" +
         '<section class="card panel sv-gap" aria-labelledby="sv-feeds-h">' +
-          '<div class="panel-head"><h4 id="sv-feeds-h">Offline feeds, shared by the server</h4></div>' +
+          '<div class="panel-head"><h2 id="sv-feeds-h">Offline feeds, shared by the server</h2></div>' +
           '<div id="sv-feeds">' + loading + "</div></section>" +
         '<div class="sv-gap">' + guide() + "</div>",
       mount(root) {

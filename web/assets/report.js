@@ -98,7 +98,7 @@
         ring(result.score, result.verdict) +
         '<div class="rp-hero-text">' +
           '<p class="rp-eyebrow">Case ' + esc(result.case_id) + "</p>" +
-          "<h1>" + esc(result.title || "Untitled case") + "</h1>" +
+          "<h2>" + esc(result.title || "Untitled case") + "</h2>" +
           '<div class="rp-hero-tags">' + pill(result.verdict) + '<span class="rp-prio">' + esc(brief.priority) + "</span></div>" +
         "</div>" +
       "</section>" +
@@ -110,17 +110,17 @@
       "</dl>" +
 
       '<section class="rp-brief">' +
-        "<h2>Executive summary</h2>" +
+        "<h3>Executive summary</h3>" +
         '<p class="rp-bottom"><b>Bottom line.</b> ' + esc(brief.bottomLine) + "</p>" +
         '<div class="rp-cols">' +
-          '<div><h3>What we found</h3><p>' + withCode(brief.found) + "</p></div>" +
-          '<div><h3>How sure</h3><p>' + esc(brief.sure) + "</p></div>" +
+          '<div><h4>What we found</h4><p>' + withCode(brief.found) + "</p></div>" +
+          '<div><h4>How sure</h4><p>' + esc(brief.sure) + "</p></div>" +
         "</div>" +
-        "<h3>What to do now</h3>" +
+        "<h4>What to do now</h4>" +
         '<ol class="rp-steps">' + brief.steps.map((step) => "<li>" + esc(step) + "</li>").join("") + "</ol>" +
       "</section>" +
 
-      (indicators.length ? '<section class="rp-section"><h2>Indicators</h2>' +
+      (indicators.length ? '<section class="rp-section"><h3>Indicators</h3>' +
         '<table class="rp-table"><thead><tr><th>Indicator</th><th>Type</th><th>Verdict</th><th>Score</th><th>Confidence</th><th>Flagged by</th></tr></thead><tbody>' +
         indicators.map((i) => "<tr>" +
           '<td><code class="rp-ioc">' + esc(defanged(i.value)) + "</code></td>" +
@@ -130,12 +130,12 @@
           "<td>" + esc(flaggedBy(i)) + "</td></tr>").join("") +
         "</tbody></table></section>" : "") +
 
-      (acting.length ? '<section class="rp-section"><h2>Evidence and attribution</h2>' + acting.map(evidenceCard).join("") +
+      (acting.length ? '<section class="rp-section"><h3>Evidence and attribution</h3>' + acting.map(evidenceCard).join("") +
         (quiet.length ? '<p class="rp-muted">Also checked, with nothing against them: ' +
           quiet.map((i) => '<code class="rp-ioc">' + esc(defanged(i.value)) + "</code>").join(", ") + ".</p>" : "") +
         "</section>" : "") +
 
-      '<section class="rp-section"><h2>Containment checklist</h2>' +
+      '<section class="rp-section"><h3>Containment checklist</h3>' +
         (checklist.length ? checklist.map((group) =>
           '<div class="rp-check"><p class="rp-check-head"><code class="rp-ioc">' + esc(defanged(group.indicator.value)) + "</code>" +
             pill(group.indicator.verdict) + "</p>" +
@@ -143,7 +143,7 @@
         ).join("") : '<p class="rp-muted">' + esc(brief.steps[0]) + "</p>") +
       "</section>" +
 
-      '<section class="rp-section rp-notes"><h2>How to read this report</h2><ul>' +
+      '<section class="rp-section rp-notes"><h3>How to read this report</h3><ul>' +
         "<li><b>Score.</b> A weighted composite of what the sources said, not one vendor's verdict. Levels: " + esc(brief.levels) + ".</li>" +
         "<li><b>Confidence.</b> How much of the picture answered and agreed, not how certain it is that something is malicious.</li>" +
         "<li><b>Coverage.</b> " + esc(answered) + " of " + esc(queried) + " source lookups returned data. A source that was down is left out of the score, never counted as clean.</li>" +

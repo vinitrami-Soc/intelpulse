@@ -38,6 +38,9 @@ JSON report are the public interface.
   from: raw lines on one side, what is found on the other, and the risk as it climbs. Below it a visitor's own
   log line is read, a search answered, a risk and a verdict taken apart, and the coverage drawn. Every figure
   is counted from the rules when the page is drawn.
+- **Every view is tested on every kind of screen**: 28 views on eleven sizes, from a 320 px phone to 2560, in
+  Chromium, Firefox and WebKit, for anything wider than the screen, cut off, drawn over something else, thrown,
+  or reached by the keyboard and not the eye (`web/tests/devices.spec.mjs`).
 - **Documents for a SIEM**: [docs/SIEM.md](docs/SIEM.md) from a line of log to a closed case, with a rule to
   start from; the README, the product, about, privacy, help and terms pages, and the design, server and
   security notes rewritten for 3.0, with new pictures. A test holds their counts, limits, examples and links
@@ -96,6 +99,11 @@ JSON report are the public interface.
 
 ### Fixed
 
+- **The quiet text was too quiet.** Times, hints and units were grey at 3.8:1, white on the dark theme's buttons
+  4.0:1, and accent text down to 3.2:1. Every ink is 4.5:1 or better on every surface now, in both themes, and
+  the guards compute it. axe-core finds nothing on any view.
+- On a phone, Tab went into the closed menu, and two buttons had no name for a screen reader. The closed
+  assistant could be tabbed into anywhere. A view's title is its `h1` and its panels' are `h2`.
 - **An answer came before the save it spoke of.** A route's transaction was committed after its answer had been
   sent, which is FastAPI's default: a save that failed (a full disk, a lost connection) had already been
   answered with success, and a feed's refresh kept the audit log locked until it ended, so every other change on
@@ -121,6 +129,7 @@ JSON report are the public interface.
 
 ### Removed
 
+- `web/assets/tokens.css`, a copy of the colours that no page loaded.
 - **The shared `API_TOKEN` of 1.x**, deprecated in 2.0. A script that still sends it gets `401`: make it an
   API token in the console.
 - The demo's typed figures, on the overview and on the front page. The overview said 127 open findings over a bar that added up to 40.

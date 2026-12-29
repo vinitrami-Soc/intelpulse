@@ -1,6 +1,6 @@
 ---
 name: design-system-intelpulse
-description: Implementation-ready design rules for the IntelPulse triage workbench (tokens, component states, chart forms, and accessibility gates). Use when creating or changing any UI in web/.
+description: Implementation-ready design rules for the IntelPulse SIEM console and site (tokens, component states, chart forms, and accessibility gates). Use when creating or changing any UI in web/.
 ---
 
 <!-- Authored to the TypeUI skill blueprint (github.com/rodgersgitau/type-ui,
@@ -13,67 +13,59 @@ description: Implementation-ready design rules for the IntelPulse triage workben
 # IntelPulse Design System
 
 ## Mission
-IntelPulse is a security-operations triage console an analyst stares at for a
-whole shift. The interface must make the evidence behind a verdict findable in
-seconds, stay readable at 03:00, and never let decoration compete with data.
+IntelPulse is a SIEM's console that an analyst looks at for a whole shift. The
+interface must make the evidence behind an alert findable in seconds, stay
+readable at 03:00, and never let decoration compete with data.
 
 ## Brand
-- Product: IntelPulse, a threat intelligence & triage workbench
+- Product: IntelPulse, a small SIEM that shows its working
 - Audience: SOC analysts and blue-team engineers, keyboard-first, high alert volume
-- Surface: dense single-page web dashboard (demo build on GitHub Pages, live build against a FastAPI service)
+- Surface: a full-window console and a site in front of it, static files, the same
+  on GitHub Pages (the engine in the page) and on a server (the API)
 
 ## Style Foundations
-- Visual style: dark-first cloud-platform console; hairline borders and a 1px
-  inset highlight instead of drop shadows; glass only on things that float
-  (the scoring dialog, the graph readout, the toast, the assistant)
-- Typography: Inter for interface, JetBrains Mono **only** for machine data
-  (indicators, hashes, log lines, numeric columns). Scale 10/11/12/13/14/15/20/52
-- Spacing: 4 / 8 / 12 / 16 / 24 / 32 / 48 (dense dashboard rhythm, 4px base)
-- Radii: 6 / 10 / 14 / 999
-- Motion: `--t-micro` 110ms · `--t-base` 180ms · `--t-slow` 280ms;
-  entrances `cubic-bezier(.16,1,.3,1)`, exits faster
-- Colour tokens live in `web/assets/tokens.css`. Semantic names only:
-  `--surface-0..3`, `--line`, `--line-2`, `--ink`, `--ink-2`, `--ink-3`,
-  `--accent`, `--ramp-1..5`, `--sev-critical|high|medium|low|info|ok`
+- Visual style: light first, paper on a cool ground, one hot accent; dark is a
+  room of its own and not an inversion. Hairline borders; shadows only under
+  things that float
+- Typography: Outfit for interface, JetBrains Mono **only** for machine data
+  (addresses, hashes, log lines, figures in columns)
+- Radii: `--r-sm` 10 inside panels, `--r` 16, `--r-lg` 22, `--r-full`
+- Motion: `--t-fast` 140ms, `--t` 240ms, `--t-slow` 620ms, one easing (`--ease`)
+- Tokens live at the top of `web/assets/suite.css`, and nowhere else. `console.css`
+  and `site.css` **must not** carry a colour of their own
+- Surfaces `--paper`, `--ground`, `--ground-2`; lines `--line`, `--line-2`;
+  text `--ink`, `--ink-2`, `--ink-3`, every one 4.5:1 on every surface
+
+### Three flames, three jobs
+- `--flame` is the brand: rules, glows, marks, icons. White on it is 3.18:1, so
+  text **must not** sit on it or be set in it
+- `--flame-ink` is what white text sits on (4.54:1): buttons, counts
+- `--flame-ink-2` is text in the accent: links, warnings, high severity
+- Azure works the same way: `--azure` for marks, `--azure-ink` for text
 
 ### Validated data-visualisation colour
-- The evidence ramp **must** pass the ordinal gate on both surfaces (monotone
-  lightness, ≥0.06 step gaps, light end ≥2:1 vs surface, single hue):
-  dark `#5346b0 #6d5ed4 #887aee #a79cf7 #c6befc` on `#0b1020`;
-  light `#b3a6ef #9587e6 #7768d6 #584ab8 #3b3190` on `#fbfcfe`.
-- `--ramp-5` **must** always be the strongest signal in whichever theme is live.
-- Severity **must not** be encoded by colour alone. SOC semantics force
-  red→orange→amber adjacency, which cannot clear the normal-vision separation
-  floor, so every severity carries hue **and** a glyph (▲ critical, ◆ high,
-  ■ medium, ● low, ▬ informational, ✓ allowlisted) **and** the verdict in text.
-- New palettes **must** be re-validated before use; do not eyeball contrast.
+- The evidence ramp `--ramp-1` to `--ramp-5` is one azure hue, because flame owns
+  the severe end and more evidence is not worse news. `--ramp-5` is always the
+  strongest. `tokens.test.mjs` recomputes the gate: lightness rises by OKLab
+  0.06 or more a step, the light end is 2:1 on card and page, one hue
+- Severity as text and badges is `--sev-critical`, `--sev-high`, `--sev-medium`,
+  `--sev-low`, `--sev-info`, `--sev-ok`, each 4.5:1 on the card, the page **and** its own
+  wash. The wash is the one that gets missed
+- A level as a small mark in a chart is `--lv-critical` to `--lv-rest`, checked for
+  every pair with and without red-green blindness; ATT&CK coverage is `--cov-1`
+  to `--cov-5`
+- Severity **must not** be encoded by colour alone: it carries a glyph
+  (▲ critical, ◆ high, ■ medium, ● low, ▬ informational, ✓ allowlisted) **and** the word
+- **Recompute, never recolour.** Change a value and let the guard judge it
 
-## One palette, one stylesheet
-
-The site and the console (`web/index.html`), including the analyst workbench
-and the campaign graph, which are console views (`#/console/workbench`,
-`#/console/campaigns`, built in `assets/console-panes.js`), load one
-stylesheet, `assets/suite.css`. `assets/tokens.css` is the validated reference:
-the severity and ramp values in `suite.css` **must** equal it, and a guard fails
-the build when they drift. Workbench and graph rules are scoped under `.wb` /
-`.cg` and **must not** carry raw colour. It is one light-first palette: one hot accent `--accent` `#fe5729`, warm-biased neutrals, Outfit for
-interface, JetBrains Mono for machine data only.
-
-- **Two flames, and they are not interchangeable.** `--accent` carries fills,
-  rules and glows. Anything with text on it, and any accent-coloured text, uses
-  `--accent-strong` `#d93d15`, because white on `--accent` is 3.18:1.
-- **The evidence ramp is azure, not warm.** Flame owns the accent and the
-  severity end of the scale; a warm ramp reads as "this is bad" at every step.
-- **Recompute, never recolour.** A palette change means re-running the ordinal
-  gate for the ramp and the 4.5:1 check for every severity against its card,
-  its page AND its own tinted wash. The wash is the one that gets missed.
-- **Graph categories are validated against the field they sit on**, at both its
-  brightest and its deepest point, with an OKLab separation floor of 0.12.
+### Headings
+- The view's title is its `h1`, a panel's title `h2`, a section inside a detail
+  `h3`. A rank is for the outline; the size is set by the class
 
 ## Accessibility
 - Target: WCAG 2.2 AA, keyboard-first.
 - Every interactive element **must** have a visible `:focus-visible` ring
-  (2px `--accent`, 2px offset). Never remove an outline without a replacement.
+  (2px `--flame`, 2px offset). Never remove an outline without a replacement.
 - Icon-only controls **must** carry `aria-label`; decorative glyphs **must**
   carry `aria-hidden="true"`.
 - Overlays **must** use `role="dialog"` + `aria-modal`, trap focus, close on
@@ -84,7 +76,7 @@ interface, JetBrains Mono for machine data only.
 - `prefers-reduced-motion: reduce` **must** disable animation, not just shorten it.
 - `forced-colors: active` **must** keep meaning: any fill that carries meaning
   gains an outline, focus uses `Highlight`.
-- There **must** be no horizontal overflow at 390 / 768 / 1024 / 1440px.
+- There **must** be no horizontal overflow from 320 to 1920px.
 
 ## Writing Tone
 Concise, operational, second person where it helps. Name the fix in an error.
@@ -148,13 +140,13 @@ content and tone with examples · anti-patterns · QA checklist.
 
 ## Quality Gates
 Run before calling any UI change done:
-- [ ] `make test-web`: engine parity plus the static design guards.
-- [ ] `make test-ui`: 307 Chromium checks, all green.
+- [ ] `make test-web`: engine parity and the design guards.
+- [ ] `make test-ui`: every browser suite, all green.
 - [ ] Every new rule anchors to a token, a threshold or an example.
 - [ ] Every new control has all seven states.
 - [ ] Keyboard-only pass: reach every action, escape every overlay.
 - [ ] Both themes reviewed on the same screen, not just dark.
-- [ ] Re-run the palette validator if any data colour changed.
+- [ ] axe-core finds nothing (`devices.spec.mjs`), on every view and in both themes.
 - [ ] Screenshot at 390px and 1440px; no horizontal scrollbar.
 
 ## Example Constraint Language
