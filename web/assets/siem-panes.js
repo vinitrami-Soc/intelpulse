@@ -87,6 +87,9 @@
     if (again) again.focus({ preventScroll: true });
   }
 
+  /* Someone is choosing or typing in it: a redraw nobody asked for waits for the next one. */
+  const inUse = (box) => Boolean(box.querySelector("select:focus, textarea:focus, input:focus"));
+
   /* ═════════════════════════════════════════════ charts ═══
      Columns over time. One axis, 2px gaps, the value in a tooltip for the pointer and for the arrow
      keys, and the same numbers as a table under it. */
@@ -353,7 +356,7 @@
         '<div class="bulk" id="al-bulk" hidden></div>'),
     mount(root, ctx) {
       const view = life(), picked = new Set();
-      let rows = [], total = 0, currentId = 0, members = [], busy = false, timer = 0;
+      let rows = [], total = 0, currentId = 0, members = [], busy = false, timer = 0, turn = 0;
       const filters = () => ({ status: ctx.query().get("status") ?? "active", level: ctx.query().get("level") || "", q: ctx.query().get("q") || "", rule: ctx.query().get("rule") || "" });
       const keep = () => { const f = filters(); return { status: f.status === "active" ? undefined : f.status || "all", level: f.level, q: f.q, rule: f.rule }; };
       const status = () => { const s = filters().status; return s === "all" ? "" : s; };
@@ -404,13 +407,14 @@
         finally { busy = false; }
       }
 
-      async function loadDetail(id, silent) {
+      async function loadDetail(id, silent, idle) {
+        const mine = ++turn;
         currentId = id;
         $$(".al a", root).forEach((a) => { if (Number(a.parentNode.dataset.id) === id) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
         const box = $("#sp-detail", root);
         try {
           const [a] = await Promise.all([get(view, "/api/alerts/" + id), members.length ? null : get(view, "/api/users").then((m) => { members = objects(m).filter((x) => !x.disabled); }, () => {})]);
-          if (!view.alive || currentId !== id) return;
+          if (!view.alive || turn !== mine || (idle && inUse(box))) return;
           const kept = box.dataset.id === String(id) ? box.scrollTop : 0;
           const opened = box.dataset.id === String(id) ? $$(".ev[open]", box).map((d) => d.dataset.ev) : [];
           box.dataset.id = id;
@@ -509,7 +513,7 @@
       };
       show(ctx.parts());
       loadList(50);
-      const stop = refresh(view, () => { loadList(); if (currentId && !$(".dt-acts :focus", root)) loadDetail(currentId, true); }, 20000);
+      const stop = refresh(view, () => { loadList(); if (currentId) loadDetail(currentId, true, true); }, 20000);
       return { leave() { stop(); clearTimeout(timer); view.end(); }, route: show };
     }
   });
@@ -1048,5 +1052,5 @@
   const hours = () => (window.IntelPulseShell ? window.IntelPulseShell.hours() : 24);
 
   window.IntelPulseSiemPanes = { dashboard: overview, alerts, search, detections, entities, "logs": logSources };
-  window.IntelPulseSiemKit = { SPLIT, back, paint, place, searchFor, entity, badge, ago, agoTag, at, time, span, number, plural, icon, initials, columns, bars, send, statusText, refresh, KIND, KIND_ICON, LEVELS, VERDICTS };
+  window.IntelPulseSiemKit = { SPLIT, back, paint, inUse, place, searchFor, entity, badge, ago, agoTag, at, time, span, number, plural, icon, initials, columns, bars, send, statusText, refresh, KIND, KIND_ICON, LEVELS, VERDICTS };
 })();

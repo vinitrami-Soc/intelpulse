@@ -12,7 +12,7 @@
   const K = window.IntelPulseServerKit, S = window.IntelPulseSiemKit, E = window.IntelPulseSiemEngine;
   if (!K || !S || !E) return;
   const { esc, badge, whole, text, list, objects, emptyState, failed, life, quiet, get, safeUrl } = K;
-  const { SPLIT, back, paint, place, searchFor, plural, number, agoTag, time, at, icon, initials, send, statusText, refresh, VERDICTS } = S;
+  const { SPLIT, back, paint, inUse, place, searchFor, plural, number, agoTag, time, at, icon, initials, send, statusText, refresh, VERDICTS } = S;
   const $ = (sel, scope) => (scope || document).querySelector(sel);
   const $$ = (sel, scope) => Array.from((scope || document).querySelectorAll(sel));
 
@@ -91,7 +91,7 @@
         '<label class="sr-only" for="cs-q">Filter cases</label><input class="wb-field" id="cs-q" type="search" maxlength="200" placeholder="A title, or part of an indicator" autocomplete="off" spellcheck="false"></div>'),
     mount(root, ctx) {
       const view = life();
-      let rows = [], more = false, currentId = "", current = null, members = [], timer = 0, busy = false;
+      let rows = [], more = false, currentId = "", current = null, members = [], timer = 0, busy = false, turn = 0;
       const filters = () => ({ status: ctx.query().get("status") ?? "open", q: ctx.query().get("q") || "", assignee: ctx.query().get("assignee") || "", sort: ctx.query().get("sort") || "priority" });
       const keep = () => { const f = filters(); return { status: f.status === "open" ? undefined : f.status || "all", q: f.q, assignee: f.assignee, sort: f.sort === "priority" ? undefined : f.sort }; };
       const status = () => { const s = filters().status; return s === "all" ? "" : s; };
@@ -130,13 +130,14 @@
         finally { busy = false; }
       }
 
-      async function loadDetail(id, silent) {
+      async function loadDetail(id, silent, idle) {
+        const mine = ++turn;
         currentId = id;
         $$(".al a", root).forEach((a) => { if (a.parentNode.dataset.id === id) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
         const box = $("#sp-detail", root);
         try {
           const [c] = await Promise.all([get(view, path()), members.length ? null : get(view, "/api/users").then((m) => { members = objects(m).filter((x) => !x.disabled); }, () => {})]);
-          if (!view.alive || currentId !== id) return;
+          if (!view.alive || turn !== mine || (idle && inUse(box))) return;
           const same = box.dataset.id === id, kept = same ? box.scrollTop : 0, draft = same && $("#cs-note", box) ? $("#cs-note", box).value : "";
           if (same && $(".note textarea", box)) return;            /* someone is changing a note: nothing moves under them */
           current = c; box.dataset.id = id;
@@ -266,7 +267,7 @@
       };
       show(ctx.parts());
       loadList(PAGE);
-      const stop = refresh(view, () => { loadList(); if (currentId && !$("#sp-detail :focus", root)) loadDetail(currentId, true); }, 20000);
+      const stop = refresh(view, () => { loadList(); if (currentId) loadDetail(currentId, true, true); }, 20000);
       return { leave() { stop(); clearTimeout(timer); view.end(); }, route: show };
     }
   });

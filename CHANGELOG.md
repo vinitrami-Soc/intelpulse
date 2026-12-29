@@ -89,6 +89,9 @@ JSON report are the public interface.
   stayed green on the ones that worked. Each worker process now keeps one event loop. SQLite was not
   affected. On a server, `deploy/update.sh` is enough: the next hourly sweep deletes what is overdue.
 
+- **On Postgres, one person's requests waited for each other**, and so did senders that shared an API token:
+  each request held the row it wrote "last seen" to until it ended. It is written once a minute now, on its
+  own. Signing out while a page was loading was a 500 for the same reason.
 - A log field holding NUL or half a character no longer costs the batch it came in.
 - On SQLite, foreign keys were not enforced, so rows that belong to a deleted one could stay behind.
 
