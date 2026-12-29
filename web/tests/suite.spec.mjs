@@ -202,17 +202,17 @@ async function sweep(where, part, parts) {
       window.__probe.mut = 0;
       window.__probe.before = { hash: location.hash, y: Math.round(scrollY) };
       el.click();
-      return { label, reachable, blocker, opensTab: el.matches('a[target="_blank"]') };
+      return { label, reachable, blocker, opensTab: el.matches('a[target="_blank"]'), leaves: el.matches("a[href]") && !el.target && el.pathname !== location.pathname };
     }, i);
     if (!shot) continue;
     probed++;
     /* Look for the answer until it shows, for as long as a slow machine may need: a fixed pause was
        too short for a smooth scroll under load, and too long for everything else. */
     let answered = false;
-    for (let waited = 0; !answered && waited < (shot.opensTab ? 3000 : 1600); waited += 60) {
+    for (let waited = 0; !answered && waited < (shot.opensTab || shot.leaves ? 3000 : 1600); waited += 60) {
       await page.waitForTimeout(60);
       answered = page_of(page.url()) !== page_of(BASE) || popped > poppedBefore;
-      if (answered || shot.opensTab) continue;
+      if (answered || shot.opensTab || shot.leaves) continue;      // a link to another page has answered once it is open, not before
       const now = await page.evaluate(() => ({
         mut: window.__probe.mut, hash: location.hash, y: Math.round(scrollY), before: window.__probe.before
       })).catch(() => null);
