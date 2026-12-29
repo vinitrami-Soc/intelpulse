@@ -105,7 +105,7 @@ async function alerts() {
   await page.evaluate(() => window.IntelPulseDemo.live(false));
   await visit(page, "alerts");
   await page.waitForSelector(".al-pick input");
-  await page.$$eval(".al-pick input", (boxes) => boxes.slice(0, 3).forEach((b) => b.click()));
+  await page.evaluate(() => [...document.querySelectorAll(".al-pick input")].slice(0, 3).forEach((b) => b.click()));
   const total = (await api(page, "/api/alerts?status=active&limit=1")).total;
   await page.selectOption("[data-bulk-close]", "benign");
   await until(page, () => document.querySelector("#al-bulk").hidden);
@@ -158,8 +158,10 @@ async function search() {
   await page.keyboard.press("Enter");
   check("Enter runs it, and the search is in the address", await until(page, () => /q=user/.test(location.hash)));
   await page.waitForSelector('.facets [data-only="event.dataset"]');
-  // read and clicked in one step: the answer to Enter may still take the place of the list before it
-  const wanted = await page.$eval('.facets [data-only="event.dataset"]', (b) => { b.click(); return b.dataset.value; });
+  /* Found, read and clicked in one evaluate. The answer to Enter takes the place of the list before it,
+     and $eval looks for the button in one step and calls the function in another: the click could land
+     on a button that had just been taken away. */
+  const wanted = await page.evaluate(() => { const b = document.querySelector('.facets [data-only="event.dataset"]'); b.click(); return b.dataset.value; });
   await until(page, () => /event\.dataset/.test(document.querySelector("#q-in").value));
   await until(page, (d) => [...document.querySelectorAll(".ev-src")].length > 0 && [...document.querySelectorAll(".ev-src")].every((s) => s.textContent === d), wanted);
   check("a common value narrows it", await page.$$eval(".ev-src", (all, d) => all.length > 0 && all.every((s) => s.textContent === d), wanted), wanted + " in " + await page.inputValue("#q-in") + " at " + await hash(page));
