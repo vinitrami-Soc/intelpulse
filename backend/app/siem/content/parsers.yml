@@ -41,7 +41,7 @@ line:
         set: {event.action: privilege_denied, event.outcome: failure}
       - re: '^\s*(?<user__name>\S+) : (?<auth__attempts>\d+) incorrect password attempts? ;.*?USER=(?<user__target__name>\S+) ; COMMAND=(?<process__command_line>.*)$'
         set: {event.action: privilege_denied, event.outcome: failure}
-      - re: '^\s*(?<user__name>\S+) : (?:TTY=\S+ ; )?(?:PWD=(?<process__working_directory>.*?) ; )?USER=(?<user__target__name>\S+) ; (?:.*?)?COMMAND=(?<process__command_line>.*)$'
+      - re: '^\s*(?<user__name>\S+) : (?:TTY=\S+ ; )?(?:PWD=(?<process__working_directory>.*?) ; )?USER=(?<user__target__name>\S+) ; .*?COMMAND=(?<process__command_line>.*)$'
         set: {event.action: process_start, event.outcome: success, process.elevated: 'true'}
 
   - id: linux.accounts

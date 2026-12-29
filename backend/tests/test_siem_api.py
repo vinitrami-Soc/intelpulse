@@ -69,6 +69,16 @@ async def test_gzip_is_read_and_a_gzip_bomb_is_not(owner):
     assert (await send(owner, b"x", **{"Content-Encoding": "br"})).status_code == 415
 
 
+async def test_sample_data_comes_and_goes(owner):
+    await send(owner, lines(failed("real"), 3))
+    assert (await owner.post("/api/events?sample=true", content=ATTACK)).json()["alerts"] == 3
+    assert (await owner.get("/api/alerts")).json()["alerts"][0]["sample"] is True
+    assert {s["sender"] for s in (await owner.get("/api/logsources")).json()["sources"]} == {"owner", "sample data"}
+    assert (await owner.request("DELETE", "/api/events")).json() == {"deleted": 13}
+    assert (await owner.get("/api/alerts")).json()["total"] == 0 and (await owner.get("/api/search")).json()["total"] == 3
+    assert [s["sender"] for s in (await owner.get("/api/logsources")).json()["sources"]] == ["owner"]
+
+
 async def test_limits_on_a_batch(owner, monkeypatch):
     assert (await send(owner, "x\n" * (logs.MAX_BATCH + 1))).status_code == 413
     assert (await send(owner, "x" * (settings.max_ingest_bytes + 1))).status_code == 413

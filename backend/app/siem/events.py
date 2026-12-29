@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import re
 from calendar import timegm
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
+
+from .query import fold
 
 MAX_LINE = 8_192          # a longer raw line is cut
 MAX_FIELDS = 200
@@ -74,11 +78,11 @@ def parse_time(text: str, received: int) -> int | None:
         at = _ms(*(int(m[n]) for n in range(1, 7)))
         return None if at is None else at + int(((m[7] or "") + "000")[:3]) - _offset(m[8]) * 60_000
     if m := _CLF.match(text):
-        month = MONTHS.get(m[2].lower())
+        month = MONTHS.get(fold(m[2]))
         at = _ms(int(m[3]), month, int(m[1]), int(m[4]), int(m[5]), int(m[6])) if month else None
         return None if at is None else at - _offset(m[7]) * 60_000
     if m := _BSD.match(text):
-        month = MONTHS.get(m[1].lower())
+        month = MONTHS.get(fold(m[1]))
         if month is None:
             return None
         clock = int(m[2]), int(m[4]), int(m[5]), int(m[6])
@@ -104,8 +108,26 @@ def to_text(value: Any) -> str | None:
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float):
-        return str(int(value)) if value.is_integer() and abs(value) < 1e15 else repr(value)
+        return _float_text(value)
     return None
+
+
+def _float_text(value: float) -> str:
+    """JavaScript's Number to string (ECMA-262, 6.1.6.1.20): the same digits as Python, other limits."""
+    if math.isinf(value):
+        return "Infinity" if value > 0 else "-Infinity"
+    if value == 0:
+        return "0"
+    sign, numerals, exponent = Decimal(repr(value)).as_tuple()
+    digits = "".join(map(str, numerals)).rstrip("0")
+    point = len(numerals) + int(exponent)
+    if 0 < point <= 21:
+        text = digits.ljust(point, "0") if len(digits) <= point else f"{digits[:point]}.{digits[point:]}"
+    elif -6 < point <= 0:
+        text = "0." + "0" * -point + digits
+    else:
+        text = digits[0] + ("." + digits[1:] if len(digits) > 1 else "") + f"e{point - 1:+d}"
+    return "-" + text if sign else text
 
 
 def flatten(data: dict[str, Any], prefix: str = "") -> dict[str, str]:
@@ -131,12 +153,16 @@ def flatten(data: dict[str, Any], prefix: str = "") -> dict[str, str]:
     return {name: " ".join(dict.fromkeys(values)) for name, values in found.items()}
 
 
+def _no_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")      # Python takes NaN and Infinity, and nothing else does
+
+
 def loads(text: str) -> dict[str, Any] | None:
     """A JSON object, or None. Depth is bounded, so a hostile one cannot exhaust the stack."""
     if len(re.findall(r"[\[{]", text)) > 5_000:
         return None
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=_no_constant)
     except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
@@ -183,8 +209,20 @@ _EMPTY = frozenset({"", "-", "N/A", "n/a", "(null)", "null", "None", "unknown", 
 _HASH = {32: "md5", 40: "sha1", 64: "sha256"}
 
 
+_EMAIL = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.+-]*)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\Z")
+_UNSTORABLE = re.compile("[\0\ud800-\udfff]")
+
+
+def storable(text: str) -> str:
+    """Without NUL and halves of characters: JSON can carry both and no database takes either, and
+    one such field must not cost the batch it came in."""
+    return _UNSTORABLE.sub("\ufffd", text)
+
+
 def normalise(fields: dict[str, str]) -> dict[str, str]:
     """The derived fields and the clean-up the detections rely on, in place."""
+    for name, value in fields.items():
+        fields[name] = storable(value)
     for name in [n for n, v in fields.items() if v.strip(SPACE) in _EMPTY]:
         del fields[name]
     for ip_field, port_field in _IPS:
@@ -207,6 +245,12 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
                 fields[user_field] = name
                 if domain:
                     fields.setdefault(user_field.replace(".name", ".domain"), domain)
+        elif m := _EMAIL.match(user):
+            # Okta says alice@example.com and Windows says alice: one person, so one name. The
+            # address stays beside it, and `user:` in a search looks at both.
+            fields.setdefault(user_field.replace(".name", ".email"), user)
+            fields.setdefault(user_field.replace(".name", ".domain"), m[2])
+            fields[user_field] = m[1]
 
     for process in ("process", "process.parent"):
         path = fields.get(f"{process}.executable")
@@ -218,12 +262,12 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
     if "hashes" in fields:   # Sysmon: SHA256=…,MD5=…
         for part in re.split(r"[, \t\r\n]+", fields.pop("hashes")):
             kind, _, value = part.rpartition("=")
-            if re.match(r"[0-9A-Fa-f]+\Z", value) and len(value) in _HASH and kind.lower() != "imphash":
-                fields.setdefault(f"file.hash.{_HASH[len(value)]}", value.lower())
+            if re.match(r"[0-9A-Fa-f]+\Z", value) and len(value) in _HASH and fold(kind) != "imphash":
+                fields.setdefault(f"file.hash.{_HASH[len(value)]}", fold(value))
 
     url = fields.get("url.full")
     if url and (m := re.match(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@\s]*@)?(\[[^\]]+\]|[^/:?#\s]+)(?::([0-9]+))?([^?#\s]*)(?:\?([^#\s]*))?", url, re.ASCII)):
-        fields.setdefault("url.domain", m[1].strip("[]").lower())
+        fields.setdefault("url.domain", fold(m[1].strip("[]")))
         fields.setdefault("url.path", m[3] or "/")
         if m[4]:
             fields.setdefault("url.query", m[4])
@@ -236,7 +280,7 @@ def normalise(fields: dict[str, str]) -> dict[str, str]:
 
     name = fields.get("dns.question.name")
     if name:
-        name = name.rstrip(".").lower() or "."
+        name = fold(name.rstrip(".")) or "."
         fields["dns.question.name"] = name
         labels = name.split(".")
         if len(labels) > 1 and not clean_ip(name)[0]:

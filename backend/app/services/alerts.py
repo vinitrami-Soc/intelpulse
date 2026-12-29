@@ -64,7 +64,7 @@ async def _risky_rows(db: AsyncSession, workspace_id: int, now: int, *conditions
                Alert.first, Alert.last, Alert.verdict, Alert.status)
         .join(Alert, Alert.id == AlertEntity.alert_id)
         .where(AlertEntity.workspace_id == workspace_id, Alert.last >= now - RISK_DAYS * DAY, *conditions)
-        .order_by(Alert.last.desc()).limit(20_000)
+        .order_by(Alert.last.desc(), Alert.id).limit(20_000)
     )).all()
     found: dict[tuple[str, str], dict[str, Any]] = {}
     for r in rows:
@@ -177,16 +177,17 @@ async def detail(db: AsyncSession, workspace_id: int, alert_id: int) -> dict[str
     events = (await db.execute(select(LogEvent).where(LogEvent.workspace_id == workspace_id, LogEvent.id.in_(alert.event_ids or [0]))
                                .order_by(LogEvent.t, LogEvent.id))).scalars().all()
     related = (await db.execute(
-        select(Alert).where(Alert.workspace_id == workspace_id, Alert.id != alert.id, Alert.last >= alert.first - DAY,
+        select(Alert, User).outerjoin(User, User.id == Alert.assignee_id)
+        .where(Alert.workspace_id == workspace_id, Alert.id != alert.id, Alert.last >= alert.first - DAY,
                             Alert.first <= alert.last + DAY,
                             exists(select(AlertEntity.alert_id).where(
                                 AlertEntity.alert_id == Alert.id,
                                 or_(*((AlertEntity.kind == e.kind) & (AlertEntity.name == e.name) for e in named))
                                 if named else AlertEntity.alert_id.is_(None))))
-        .order_by(Alert.first).limit(50))).scalars().all()
+        .order_by(Alert.first, Alert.id).limit(50))).all()
     return {**shown(alert, assignee), "entities": [{"kind": e.kind, "name": e.shown} for e in named],
             "events": [search.shown(e) for e in events], "events_gone": len(alert.event_ids or []) - len(events),
-            "related": [shown(a) for a in related]}
+            "related": [shown(a, u) for a, u in related]}
 
 
 async def update(db: AsyncSession, actor: Actor, ids: list[int], changes: dict[str, Any]) -> int:
@@ -278,7 +279,7 @@ async def log_sources(db: AsyncSession, workspace_id: int) -> list[dict[str, Any
     now = now_ms()
     names = _dataset_names()
     rows = (await db.execute(select(LogSource).where(LogSource.workspace_id == workspace_id)
-                             .order_by(LogSource.last_seen.desc()))).scalars()
+                             .order_by(LogSource.last_seen.desc(), LogSource.dataset, LogSource.sender))).scalars()
     return [{"dataset": s.dataset, "name": names.get(s.dataset, s.dataset), "sender": s.sender, "events": s.events, "bytes": s.bytes,
              "first_seen": s.first_seen, "last_seen": s.last_seen, "quiet": now - s.last_seen > QUIET_AFTER} for s in rows]
 

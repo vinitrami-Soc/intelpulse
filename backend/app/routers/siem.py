@@ -78,17 +78,18 @@ async def _room(db: AsyncSession, workspace_id: int, wanted: int) -> None:
 
 
 @router.post("/events", status_code=202)
-async def receive_events(request: Request, host: str = Query("", max_length=200), actor: Actor = Depends(require_actor),
-                         db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def receive_events(request: Request, host: str = Query("", max_length=200), sample: bool = False,
+                         actor: Actor = Depends(require_actor), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     """Send logs: text with a line for each event, NDJSON, or a JSON array. gzip is welcome.
 
     Each record's own format is recognised, whatever it is mixed with; what is not recognised is kept
-    as text. Needs a session or an API token with the `ingest` scope."""
+    as text. Needs a session or an API token with the `ingest` scope. `sample=true` marks events that
+    `DELETE /api/events?what=sample` removes again, with their alerts."""
     text = _unpack(await request.body(), request.headers.get("content-encoding", "").lower().strip())
     records = await run_in_threadpool(read_records, text)
     await _room(db, actor.workspace_id, len(records))
     await db.commit()      # nothing of this session may wait while the batch is written by its own
-    taken = await logs.take_in(actor.workspace_id, records, sender=actor.label, host=host)
+    taken = await logs.take_in(actor.workspace_id, records, sender=logs.SAMPLE_SENDER if sample else actor.label, host=host, sample=sample)
     return {"accepted": taken.accepted, "alerts": taken.alerts, "datasets": taken.datasets}
 
 

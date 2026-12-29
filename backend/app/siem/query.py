@@ -54,7 +54,7 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "src": ("source.ip",), "src_ip": ("source.ip",), "source": ("source.ip",),
     "dst": ("destination.ip",), "dst_ip": ("destination.ip",), "dest": ("destination.ip",),
     "sport": ("source.port",), "port": ("destination.port",), "dport": ("destination.port",),
-    "user": ("user.name", "user.target.name"),
+    "user": ("user.name", "user.target.name", "user.email", "user.target.email"),
     "host": ("host.name",),
     "proc": ("process.name",), "process": ("process.name",),
     "parent": ("process.parent.name",),
@@ -178,27 +178,170 @@ def _finder(piece: list[str]) -> Callable[[str, int], int]:
     return lambda value, start: m.start() if (m := found.search(value, start)) else -1
 
 
-def check_regex(pattern: str, at: int = 0) -> str:
-    """Only what the browser, Postgres and Python read alike, and nothing that can run away."""
-    pattern = pattern.removeprefix("(?i)")   # case is always ignored
+# Three engines read a pattern (Python, Postgres and the browser), and each has its own idea of \w, of
+# `.`, of `$` and of what may be escaped. So a pattern is read here, once, and written out in the part
+# all three agree on; anything outside it is refused with a reason.
+_WORD = "[A-Za-z0-9_]"
+_INSIDE = {"d": "0-9", "w": "A-Za-z0-9_", "s": r" \t\n\r\f\v"}
+_EDGE = {"b": f"(?:(?<={_WORD})(?!{_WORD})|(?<!{_WORD})(?={_WORD}))", "B": f"(?:(?<={_WORD})(?={_WORD})|(?<!{_WORD})(?!{_WORD}))"}
+_REPEAT = re.compile(r"[*+?]|\{([0-9]{1,3})(?:,([0-9]{0,3}))?\}")
+_SPECIAL = r"\.^$*+?()[]{}|-"
+_INVALID = "the regular expression is not valid"
+
+
+def _escaped(char: str) -> str:
+    return "\\" + char if char in _SPECIAL else char
+
+
+def _either_case(first: str, last: str) -> str:
+    """The other case of the ASCII letters in a range. Written out, because each engine has its own
+    idea of what else is an "i"."""
+    out = ""
+    for low, high, shift in (("a", "z", -32), ("A", "Z", 32)):
+        start, end = max(first, low), min(last, high)
+        if start <= end:
+            other = chr(ord(start) + shift), chr(ord(end) + shift)
+            out += other[0] if start == end else "-".join(other)
+    return out
+
+
+class _Pattern:
+    """Reads one regular expression and writes it as every engine reads it."""
+
+    def __init__(self, pattern: str, at: int) -> None:
+        self.text, self.at, self.i = pattern, at, 0
+
+    def refuse(self, why: str = _INVALID) -> QueryError:
+        return QueryError(why, self.at)
+
+    def next(self) -> str:
+        if self.i >= len(self.text):
+            raise self.refuse()
+        self.i += 1
+        return self.text[self.i - 1]
+
+    def escape(self) -> str:
+        """The character after a backslash: a class letter as itself, anything else as what to write."""
+        char = self.next()
+        if char in "123456789":
+            raise self.refuse("back-references do not work in a regular expression")
+        if char in "dDwWsSbB":
+            return char
+        if char in "nrt":
+            return "\\" + char
+        if char.isalnum() or not char.isascii():
+            raise self.refuse(f"`\\{char}` does not work in a regular expression")
+        return _escaped(char)
+
+    def one_of(self) -> str:
+        """[…], after its opening bracket."""
+        out = "["
+        if self.text.startswith("^", self.i):
+            out, self.i = "[^", self.i + 1
+        first = True
+        while True:
+            char = self.next()
+            if char == "]" and not first:
+                return out + "]"
+            first = False
+            if char == "[" and self.text.startswith((":", ".", "="), self.i):
+                raise self.refuse("names like [:alpha:] do not work in a regular expression")
+            item = self.escape() if char == "\\" else _escaped(char)
+            if char == "\\" and item.isalpha():
+                if item not in _INSIDE:
+                    raise self.refuse(f"`\\{item}` does not work inside […]")
+                out += _INSIDE[item]
+                if self.text.startswith("-", self.i):
+                    out, self.i = out + r"\-", self.i + 1
+                continue
+            out += item
+            start = end = item[-1] if item not in (r"\n", r"\r", r"\t") else " "
+            if self.text.startswith("-", self.i) and not self.text.startswith("-]", self.i):
+                self.i += 1
+                char = self.next()
+                last = self.escape() if char == "\\" else _escaped(char)
+                if char == "\\" and last.isalpha():
+                    raise self.refuse()
+                out, end = out + "-" + last, last[-1] if last not in (r"\n", r"\r", r"\t") else " "
+            out += _either_case(start, end)
+
+    def read(self) -> str:
+        out, depth, repeatable = "", 0, False
+        while self.i < len(self.text):
+            char = self.text[self.i]
+            repeat = _REPEAT.match(self.text, self.i)
+            if repeat or (char == "{" and self.text[self.i + 1:self.i + 2] in tuple("0123456789,")):
+                if not repeat or max(int(n or 0) for n in repeat.groups()) > 255:
+                    raise self.refuse("a repeat is {n}, {n,} or {n,m}, at most 255")
+                if not repeatable:
+                    raise self.refuse()
+                self.i = repeat.end()
+                out += repeat[0]
+                if self.text.startswith("?", self.i):
+                    out, self.i = out + "?", self.i + 1
+                elif self.text.startswith("+", self.i):
+                    raise self.refuse("possessive repeats do not work in a regular expression")
+                repeatable = False
+                continue
+            self.i += 1
+            repeatable = True
+            if char == "\\":
+                item = self.escape()
+                if item in _EDGE:
+                    out, repeatable = out + _EDGE[item], False
+                elif item.isalpha():
+                    out += ("[" if item in _INSIDE else "[^") + _INSIDE[item.lower()] + "]"
+                else:
+                    out += "-" if item == r"\-" else item
+            elif char == "[":
+                out += self.one_of()
+            elif char == "(":
+                if self.text.startswith("?", self.i):
+                    if not self.text.startswith("?:", self.i):
+                        raise self.refuse("only plain and (?:…) groups work in a regular expression")
+                    self.i += 2
+                out, depth, repeatable = out + "(?:", depth + 1, False
+            elif char == ")":
+                out, depth = out + ")", depth - 1
+                if depth < 0:
+                    raise self.refuse()
+            elif char in "|^":
+                out, repeatable = out + char, False
+            elif char == "$":
+                out, repeatable = out + r"(?=\n?(?!.))", False
+            elif char == ".":
+                out += r"[^\n]"
+            else:
+                other = _either_case(char, char)
+                out += f"[{char}{other}]" if other else char if char == "-" else _escaped(char)
+        if depth:
+            raise self.refuse()
+        return out
+
+
+@lru_cache(maxsize=1024)
+def regex_source(pattern: str, at: int = 0) -> str:
+    """The pattern as Python (DOTALL), Postgres (~) and the browser (/su) all read alike."""
     if len(pattern) > 500:
         raise QueryError("a regular expression is at most 500 characters", at)
-    if re.search(r"\(\?(?!:)", pattern):
-        raise QueryError("only plain and (?:…) groups work in a regular expression", at)
-    if re.search(r"(?<!\\)(?:\\\\)*\\[1-9]", pattern):
-        raise QueryError("back-references do not work in a regular expression", at)
-    if re.search(r"[*+?}]\+", pattern):
-        raise QueryError("possessive repeats do not work in a regular expression", at)
+    source = _Pattern(pattern, at).read()
     try:
-        regex.compile(pattern)
+        regex.compile(source)
     except regex.error as exc:
-        raise QueryError("the regular expression is not valid", at) from exc
+        raise QueryError(_INVALID, at) from exc
+    return source
+
+
+def check_regex(pattern: str, at: int = 0) -> str:
+    """The pattern if every engine can run it. Case is always ignored, so (?i) says nothing new."""
+    pattern = pattern.removeprefix("(?i)")
+    regex_source(pattern, at)
     return pattern
 
 
 @lru_cache(maxsize=1024)
 def _regex(pattern: str) -> regex.Pattern:
-    return regex.compile(pattern, regex.IGNORECASE | regex.ASCII)
+    return regex.compile(regex_source(pattern), regex.DOTALL)
 
 
 def regex_found(pattern: str, value: str) -> bool:
@@ -245,7 +388,7 @@ class _Reader:
     def keyword(self) -> str:
         """The keyword that starts here, or ""."""
         self.space()
-        match = re.compile(r"(and|or|not)(?=[ \t\r\n(\"]|$)", re.IGNORECASE).match(self.text, self.i)
+        match = re.compile(r"(and|or|not)(?=[ \t\r\n(\"]|$)", re.IGNORECASE | re.ASCII).match(self.text, self.i)
         return match[1].lower() if match else ""
 
     def word(self, *, listed: bool = False) -> str:
@@ -413,7 +556,7 @@ class _Reader:
         self.i += 1
         self.space()
         at = self.i
-        verb = re.compile(r"[a-z]+", re.IGNORECASE).match(self.text, self.i)
+        verb = re.compile(r"[a-z]+", re.IGNORECASE | re.ASCII).match(self.text, self.i)
         name = verb[0].lower() if verb else ""
         if verb:
             self.i = verb.end()
@@ -447,7 +590,7 @@ class _Reader:
             raise QueryError("`stats` takes at most 4 figures", at)
         by = []
         self.space()
-        if re.compile(r"by[ \t\r\n]", re.IGNORECASE).match(self.text, self.i):
+        if re.compile(r"by[ \t\r\n]", re.IGNORECASE | re.ASCII).match(self.text, self.i):
             self.i += 2
             by = self.names("`by` needs a field")
         return {"aggs": aggs, "by": by, "order": "desc", "limit": 100}

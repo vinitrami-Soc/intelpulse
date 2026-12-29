@@ -530,9 +530,4 @@ def from_query(title: str, where: Node, *, level: str, group_by: list[str], slug
             "source": "search", "silent": False}
 
 
-def exact(value: str) -> str:
-    """A value as a query writes it, quoted so nothing in it is a wildcard."""
-    return '"' + value.replace('"', '\\"') + '"'
-
-
-__all__ = ["LEVELS", "SigmaError", "exact", "from_query", "literal", "load", "span"]
+__all__ = ["LEVELS", "SigmaError", "from_query", "literal", "load", "span"]

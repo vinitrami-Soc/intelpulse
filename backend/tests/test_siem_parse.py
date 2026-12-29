@@ -35,6 +35,16 @@ def test_addresses(text, ip):
     assert clean_ip(text) == ip
 
 
+def test_one_person_has_one_name_in_every_source():
+    okta = parse(json.dumps({"eventType": "user.session.start", "published": "2026-12-29T10:00:00Z", "outcome": {"result": "SUCCESS"},
+                             "actor": {"alternateId": "a.kaya@example.com"}}), NOW).fields
+    windows = parse(json.dumps({"EventID": 4624, "Channel": "Security", "TargetUserName": r"CORP\a.kaya"}), NOW).fields
+    assert okta["user.name"] == windows["user.name"] == "a.kaya"
+    assert (okta["user.email"], okta["user.domain"], windows["user.domain"]) == ("a.kaya@example.com", "example.com", "CORP")
+    odd = parse(json.dumps({"EventID": 4624, "Channel": "Security", "TargetUserName": "svc@host"}), NOW).fields
+    assert odd["user.name"] == "svc@host" and "user.email" not in odd
+
+
 # one line of each source: its dataset, and the fields an analyst would search for
 LINES = [
     ("Dec 29 10:00:00 web-01 sshd[4122]: Failed password for invalid user admin from 203.0.113.10 port 44321 ssh2",

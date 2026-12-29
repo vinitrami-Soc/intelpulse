@@ -78,7 +78,7 @@ def test_figures():
 def test_simplify_joins_equal_tests_into_one():
     assert simplify(parse("a.b:(x or y or z)")["where"]) == {"f": "a.b", "in": ["x", "y", "z"]}
     assert simplify({"and": [{"all": True}, {"all": True}]}) == {"all": True}
-    assert fields_of(parse("user:x and hello")["where"]) == {"user.name", "user.target.name", "message"}
+    assert fields_of(parse("user:x and hello")["where"]) == {"user.name", "user.target.name", "user.email", "user.target.email", "message"}
 
 
 @pytest.mark.parametrize(("pattern", "value", "match"), [

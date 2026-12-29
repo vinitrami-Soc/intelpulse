@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 
 import pytest
@@ -73,6 +74,52 @@ async def test_random_queries_agree_too(clean_db):
             tree = simplify(parse_query(query)["where"])
             stored = set((await db.execute(select(LogEvent.id).where(sql.where(tree, engine.dialect.name)))).scalars())
             assert stored == {i for i, view in views.items() if compile_test(tree)(view)}, query
+
+
+async def test_regular_expressions_mean_the_same_in_the_database(clean_db):
+    rng = random.Random(3)
+    values = ["".join(rng.choice("abAB1 _-.é\n") for _ in range(rng.randint(1, 9))) for _ in range(60)]
+    events = await _store([json.dumps({"x": value}) for value in values])
+    pieces = ["a", "b", r"\d", r"\w", r"\s", r"\S", r"\b", r"\B", ".", "$", "^", "[a-c]", r"[^\w-]", "[]a]", "(", ")", "|", "*", "+", "?", "{2}",
+              "{1,}", r"\.", "-", r"[\d-]", "{", "]", "é", r"\n", "B"]
+    tried = 0
+    async with session_scope() as db:
+        while tried < 250:
+            try:
+                tree = parse_query("generic.x:/" + "".join(rng.choice(pieces) for _ in range(rng.randint(1, 7))) + "/")["where"]
+            except QueryError:
+                continue
+            if "re" not in tree:
+                continue
+            tried += 1
+            stored = set((await db.execute(select(LogEvent.id).where(sql.where(tree, engine.dialect.name)))).scalars())
+            assert stored == {e.id for e in events if compile_test(tree)({**e.fields, "message": e.message})}, tree
+
+
+async def test_damaged_records_are_stored_and_found(clean_db):
+    """Whatever a sender sends, the batch is stored: half a line, broken JSON, NUL, half a character."""
+    rng = random.Random(9)
+    strange = ["\0", "\\u0000", "\ud83d", "\\ud83d", "\U0001f600", '"', "\\", "\n", "é", "{", "=", " "]
+    records = []
+    for _ in range(600):
+        text = rng.choice(SAMPLES)
+        for _ in range(rng.randint(1, 4)):
+            at = rng.randint(0, len(text))
+            text = text[:at] + rng.choice([rng.choice(strange), "", text[:30]]) + text[at + rng.randint(0, 6):]
+        records.append(text)
+    events = await _store(records)
+    assert len(events) == len(records)
+    assert not any("\0" in e.message or any("\0" in f"{k}{v}" for k, v in e.fields.items()) for e in events)
+
+
+async def test_a_search_by_rule(clean_db):
+    events = await _store(SAMPLES)
+    async with session_scope() as db:
+        for query, wanted in [("rule:auth_*", lambda r: r.startswith("auth_")), ("rule:*_failure", lambda r: r.endswith("_failure")),
+                              ("rule:web_xss", lambda r: r == "web_xss"), ("rule:*", bool)]:
+            where = sql.where(simplify(parse_query(query)["where"]), engine.dialect.name)
+            stored = set((await db.execute(select(LogEvent.id).where(where))).scalars())
+            assert stored == {e.id for e in events if any(map(wanted, e.rules.split()))} != set(), query
 
 
 async def test_a_field_name_is_never_part_of_the_statement(clean_db):

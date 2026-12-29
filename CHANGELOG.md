@@ -33,8 +33,17 @@ JSON report are the public interface.
   - A log source that goes quiet for a day is an alert of its own.
   - Events are kept 30 days unless an admin sets 1 to 365, and a workspace has a daily event budget.
 
+- **The same SIEM in the browser.** `web/assets/siem-engine.js` runs the server's parsers, query
+  language and detections over the same content, and `siem-demo.js` answers the API's requests in
+  the tab, over three synthetic days of raw logs (`siem-sample.js`). Tests hold both to the server's
+  answers, on fixed logs and on damaged ones.
+
 ### Changed
 
+- One person has one name: `alice@example.com` (Okta, Entra), `CORP\alice` and `alice` are the user
+  `alice`, with the address and the domain beside it, so risk adds up across sources.
+- A regular expression in a search or a rule means the same in Python, Postgres and the browser. What
+  the three read differently (`\p{…}`, look-around, more than 255 repeats) is refused with a reason.
 - ATT&CK is Enterprise 20.2, from one table generated from MITRE's release
   (`scripts/build_attack.py`) that both engines read, in place of two kept by hand. MITRE split
   Defense Evasion into Stealth and Defense Impairment; a technique now lists every tactic it serves,
@@ -50,6 +59,7 @@ JSON report are the public interface.
   stayed green on the ones that worked. Each worker process now keeps one event loop. SQLite was not
   affected. On a server, `deploy/update.sh` is enough: the next hourly sweep deletes what is overdue.
 
+- A log field holding NUL or half a character no longer costs the batch it came in.
 - On SQLite, foreign keys were not enforced, so rows that belong to a deleted one could stay behind.
 
 ### Removed
