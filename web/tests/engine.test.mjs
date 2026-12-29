@@ -288,3 +288,12 @@ test("a case leaves the browser as the STIX bundle the server writes", async () 
   const known = JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/stix.json", import.meta.url), "utf8"));
   assert.deepEqual(JSON.parse(JSON.stringify(await E.toStix(known.case, known.techniques, known.workspace, describe))), known.bundle);
 });
+
+test("a report written in the browser is the server's, word for word", () => {
+  const known = JSON.parse(readFileSync(new URL("../../backend/tests/fixtures/reports.json", import.meta.url), "utf8"));
+  assert.ok(known.length >= 8);
+  known.forEach(({ name, result, markdown }) => {
+    const mine = E.toMarkdown(result).split("\n").filter((line) => !line.startsWith("| Generated |"));
+    assert.deepEqual(mine, markdown, name);
+  });
+});

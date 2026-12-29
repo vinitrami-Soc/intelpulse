@@ -34,6 +34,10 @@ JSON report are the public interface.
   - **Log sources**: who sends, who has stopped, how to send, and a box to paste any log into.
 - **The demo is the product.** It runs the real engine in the tab on three synthetic days of raw logs,
   keeps them coming, and has five attacks to launch and watch being caught.
+- **The front page runs the product.** An attack plays through the real engine as the page opens, five to pick
+  from: raw lines on one side, what is found on the other, and the risk as it climbs. Below it a visitor's own
+  log line is read, a search answered, a risk and a verdict taken apart, and the coverage drawn. Every figure
+  is counted from the rules when the page is drawn.
 - **A case is a place to work.** Its alerts, notes, indicators, evidence and tickets on one page, with one
   line of activity: every change and every note, in order. An alert of the same story joins the case, and
   closing the case closes them all.
@@ -63,6 +67,10 @@ JSON report are the public interface.
 
 ### Changed
 
+- The assistant looks things up: what is open, who is at risk, which source has gone quiet, which cases wait.
+  It asks the API the console uses, so on a server it answers about the workspace.
+- A report written in the browser is the server's, word for word, including what to do about the alert a case
+  was opened from. The demo's report of a critical alert used to end "nothing needs containing yet".
 - `POST /api/alerts/{id}/case` takes a `case_id`, to add the alert to a case instead of opening one.
 - The browser's engine tells a domain from a user name or a file by the server's own lists: the demo took
   `j.okafor` and `index.html` for domains.
@@ -92,6 +100,7 @@ JSON report are the public interface.
 - **On Postgres, one person's requests waited for each other**, and so did senders that shared an API token:
   each request held the row it wrote "last seen" to until it ended. It is written once a minute now, on its
   own. Signing out while a page was loading was a 500 for the same reason.
+- On a new server, the overview refreshing itself while the sample days were still being sent broke the page.
 - A log field holding NUL or half a character no longer costs the batch it came in.
 - On SQLite, foreign keys were not enforced, so rows that belong to a deleted one could stay behind.
 
@@ -99,7 +108,7 @@ JSON report are the public interface.
 
 - **The shared `API_TOKEN` of 1.x**, deprecated in 2.0. A script that still sends it gets `401`: make it an
   API token in the console.
-- The demo's typed figures. The overview said 127 open findings over a bar that added up to 40.
+- The demo's typed figures, on the overview and on the front page. The overview said 127 open findings over a bar that added up to 40.
 - `bulk_triage`, a task nothing called, and `VIRUSTOTAL_API_KEY`, a setting nothing read.
 
 ## [2.1.0] - 2026-11-05

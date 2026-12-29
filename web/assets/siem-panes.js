@@ -274,7 +274,11 @@
         try {
           const [o, queue] = await Promise.all([get(view, "/api/siem/overview?hours=" + hours()), get(view, "/api/alerts?status=active&limit=6")]);
           if (!view.alive) return;
-          if (!whole(o.events) && !whole(o.sources)) { nothingYet(root, view, ctx); return; }
+          const first = $(".first-run", root);
+          if (!whole(o.events) && !whole(o.sources)) { if (!first) nothingYet(root, view, ctx); return; }
+          /* The first logs are in, and the frame gave way to the first-run note: start again, unless the
+             note is still sending the sample, which starts again itself when it is done. */
+          if (first) { if (!$("[data-sample]", root).disabled) ctx.again(); return; }
           draw(o, queue);
         } catch (error) {
           if (!quiet(view, error)) failed($("#ov-alerts", root), error, load);

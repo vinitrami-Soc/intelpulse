@@ -300,6 +300,6 @@ async def test_a_binary_upload_is_refused(client):
 def test_extraction_stays_linear_on_hostile_input(text):
     """F8: "a.a.a.…" made the domain and email patterns quadratic — 8,000
     characters took a second, the 200,000-character limit about ten minutes."""
-    started = time.perf_counter()
+    started = time.process_time()
     extract(text)
-    assert time.perf_counter() - started < 3.0
+    assert time.process_time() - started < 3.0

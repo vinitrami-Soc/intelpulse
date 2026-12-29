@@ -6,10 +6,8 @@
  * nothing is a bug, so the sweep below clicks all of them and fails on any
  * that leave the page unchanged.
  *
- * It also pins the three things that broke while the page was being built —
- * the side scroller (a fractional scrollLeft is rounded away by Chromium), the
- * scaled hero mock (a centre transform-origin pushes it off a phone screen),
- * and the theme wipe — so they cannot regress silently.
+ * It also holds the front page to the engine: every figure on it is compared with the one the rules
+ * and the attack give, because the page before it was a picture, and its numbers did not add up.
  *
  * Run:  python3 -m http.server 8123 --directory web   # one terminal
  *       node web/tests/suite.spec.mjs                 # another
@@ -44,35 +42,64 @@ await page.waitForTimeout(1200);
 
 /* ───────────────────────────────────────────────────────── structure */
 check("the landing page renders its hero", await page.$eval("h1", (h) => h.textContent.trim().length > 20));
-check("the hero mock draws the console", (await page.$$("#console-preview .kpi")).length === 4);
-check("the severity bar draws all five bands", (await page.$$("#sev-landing span")).length === 5,
-  (await page.$$eval("#sev-landing span", (els) => els.map((e) => e.textContent.trim()).join(" \u00b7 "))));
-
-/* The hatched remainder used to be sized as "30 minus whatever is shown", so
-   filtering to Closed invented 21 unclassified findings. Every band is data
-   now, and the three filters have to reconcile with the state row. */
-for (const filter of ["All", "Open", "Closed"]) {
-  await page.evaluate((f) => {
-    [...document.querySelectorAll("#page-home .seg button")].find((b) => b.textContent.trim() === f)?.click();
-  }, filter);
-  await page.waitForTimeout(320);
-  const sums = await page.evaluate(() => {
-    const count = (t) => parseInt(t, 10) || 0;
-    const sev = [...document.querySelectorAll("#sev-landing span")].reduce((s, e) => s + count(e.textContent), 0);
-    const state = [...document.querySelectorAll("#state-landing div")].reduce((s, e) => s + count(e.textContent), 0);
-    return { sev, state };
-  });
-  check("the " + filter + " filter reconciles severity with state",
-    sums.sev > 0 && sums.sev === sums.state, sums.sev + " vs " + sums.state);
-}
-await page.evaluate(() => {
-  [...document.querySelectorAll("#page-home .seg button")].find((b) => b.textContent.trim() === "All")?.click();
+/* The attack in the hero runs through the engine. It is played to its end, then asked the same questions. */
+const until = (fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout: timeout || 8000 }).then(() => true, () => false);
+const read = (sel) => page.$eval(sel, (el) => el.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
+check("an attack is under way without a press", await until(() => document.querySelectorAll("#st-log li").length > 5 && /alert/.test(document.querySelector("#st-alerts").textContent)));
+await page.click("#st-play");
+const heldAt = await read("#st-lines");
+await page.waitForTimeout(700);
+check("it can be paused", (await read("#st-lines")) === heldAt && (await page.getAttribute("#st-play", "aria-label")) === "Play the attack", heldAt);
+await page.click('[data-scenario="ssh"]');
+check("another attack is one press away, and plays", await until(() => /^1 alert|[2-9] alerts/.test(document.querySelector("#st-alerts").textContent)) && (await page.getAttribute('[data-scenario="ssh"]', "aria-pressed")) === "true");
+const told = await page.evaluate(() => {
+  const Demo = window.IntelPulseSiemDemo, Sample = window.IntelPulseSample, s = Sample.scenarios.find((x) => x.id === "ssh"), t0 = Date.now();
+  let now = t0; const demo = Demo.create({ now: () => now, team: Sample.team }), steps = s.steps();
+  steps.forEach(([ms, make]) => { now = t0 + ms; demo.take([make(now)], { sample: true }); });
+  return { alerts: demo.alerts().length, lines: steps.length, risk: demo.request("/api/entity?kind=" + s.watch.kind + "&name=" + s.watch.name).risk.score, tactics: new Set(demo.alerts().flatMap((a) => demo.request("/api/alerts/" + a.id).techniques.map((x) => x.tactic))).size };
 });
-await page.waitForTimeout(280);
-check("the attack-surface gauge draws", (await page.$$("#gauge-landing svg")).length === 1);
-check("the hero mock is inert", await page.$eval("#preview-scaler", (el) =>
-  el.hasAttribute("inert") && getComputedStyle(el).pointerEvents === "none"),
-  "a scaled picture of the console must not be a second set of controls");
+check("played to its end, it says what the engine says", await until((n) => document.querySelectorAll("#st-say li").length === n, told.alerts, 22000) &&
+  await until((n) => Number(document.querySelector("#st-risk").textContent) === n, told.risk), JSON.stringify(told) + " and " + await read("#st-alerts") + ", risk " + await read("#st-risk"));
+check("and lights the tactics it went through", (await page.$$("#st-chain li.on")).length === told.tactics, (await page.$$("#st-chain li.on")).length + " of " + told.tactics);
+check("its lines are the lines sent", parseInt(await read("#st-lines"), 10) === told.lines + 12, await read("#st-lines"));
+
+const engine = await page.evaluate(() => {
+  const E = window.IntelPulseSiemEngine, live = E.rules.filter((r) => !r.silent && r.kind !== "platform");
+  return { rules: live.length, formats: E.formats.length, techniques: new Set(live.flatMap((r) => r.techniques.map((t) => E.describe(t).id))).size };
+});
+check("the page counts the engine's own rules, techniques and formats", (await read("#cv-rules")) === String(engine.rules) && (await read("#cv-techniques")) === String(engine.techniques) && (await read("#cv-formats")) === String(engine.formats), JSON.stringify(engine));
+check("every tactic has its row, and its count is its squares", await page.$$eval("#cv li", (rows) => rows.length === 15 && rows.every((r) => r.querySelectorAll("a").length === Number(r.querySelector(".cv-n").textContent))));
+
+/* the walkthrough: the visitor's own line, search and arithmetic, answered by the engine */
+await page.fill("#wk-line", 'Dec 29 10:00:00 db-07 sudo: mallory : TTY=pts/0 ; PWD=/root ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow <img src=x onerror="window.pwned=1">');
+check("a line of one's own is read", /db-07/.test(await read("#wk-read")) && /mallory/.test(await read("#wk-read")) && /Password file read/.test(await read("#wk-read")), await read("#wk-read"));
+check("and its markup stays text", await page.evaluate(() => window.pwned === undefined && !document.querySelector("#wk-panel img")));
+await page.focus("#wk-t1");
+await page.keyboard.press("ArrowDown");
+check("the steps are tabs, by the arrow keys", (await page.getAttribute("#wk-t2", "aria-selected")) === "true" && await page.evaluate(() => document.activeElement.id === "wk-t2"));
+await page.fill("#wk-q", "user:root outcome:success | stats count");
+check("a search is answered", /line/.test(await read("#wk-found")), await read("#wk-found"));
+await page.fill("#wk-q", "user:(root or");
+check("and one that cannot be read says why", (await read("#wk-found")).length > 10 && !/ of \d+$/.test(await read("#wk-found")), await read("#wk-found"));
+await page.click('[data-step="risk"]');
+const before_ = Number(await read("#wk-sum b"));
+await page.click(".wk-risk input");
+const kept = await page.$$eval(".wk-risk input:checked", (all) => all.map((c) => Number(c.value)));
+check("a risk is worked out in front of you", Number(await read("#wk-sum b")) === Math.round(100 * (1 - kept.reduce((left, p) => left * (1 - p), 1))) && before_ >= Number(await read("#wk-sum b")), before_ + " then " + await read("#wk-sum b"));
+await page.click('[data-step="decide"]');
+check("the report of a critical alert says to contain it", /P1: contain within 1 hour/.test(await read("#wk-doc")) && !/nothing needs containing/.test(await read("#wk-doc")));
+await page.click('[data-as="stix"]');
+check("and the same case is STIX", await until(() => { try { return JSON.parse(document.querySelector("#wk-doc").textContent).type === "bundle"; } catch (_) { return false; } }));
+
+/* a verdict, source by source */
+await page.$$eval("#vd-list input", (all) => all.slice(0, 4).forEach((c) => c.click()));
+const recount = await page.evaluate(() => {
+  const S = window.IntelPulseEngine, kept = [...document.querySelectorAll("#vd-list input:checked")].map((c) => c.closest("label").querySelector(".vd-name").textContent);
+  return { score: S.scoreIndicator({ value: "203.0.113.10", type: "ip" }, window.INTELPULSE_DEMO.intel["203.0.113.10"].filter((s) => kept.includes(s.label))).score, kept: kept.length };
+});
+check("a source switched off changes the score to the engine's", (await read(".vd-score")) === String(recount.score) && recount.kept === 3, await read(".vd-score") + " with " + recount.kept + " sources");
+await page.click('[data-run="vector"]');
+check("the commands change with their tab", /splunk_hec_logs/.test(await read("#rn-code")));
 
 /* ───────────────────────── every visible control answers when clicked */
 /* The page's own CSP forbids inline script — which is the point of having it —
@@ -98,7 +125,8 @@ const installProbe = () => page.evaluate(() => {
     label: (el) => (el.textContent || el.getAttribute("aria-label") || el.tagName)
       .trim().replace(/\s+/g, " ").slice(0, 40)
   };
-  new MutationObserver((records) => { window.__probe.mut += records.length; })
+  /* the attack in the hero changes the page by itself: only a control of its own is answered by that */
+  new MutationObserver((records) => { window.__probe.mut += records.filter((r) => window.__probe.onStage || !(r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest("#stage")).length; })
     .observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
 });
 async function reset(where) {
@@ -200,16 +228,17 @@ async function sweep(where, part, parts) {
         + (hit.id ? "#" + hit.id : "") + (hit.classList.length ? "." + [...hit.classList].join(".") : "")
         + " at " + Math.round(box.left + box.width / 2) + "," + Math.round(box.top + box.height / 2);
       window.__probe.mut = 0;
+      window.__probe.onStage = Boolean(el.closest("#stage"));
       window.__probe.before = { hash: location.hash, y: Math.round(scrollY) };
       el.click();
-      return { label, reachable, blocker, opensTab: el.matches('a[target="_blank"]'), leaves: el.matches("a[href]") && !el.target && el.pathname !== location.pathname };
+      return { label, reachable, blocker, opensTab: el.matches('a[target="_blank"]'), scrolls: el.matches('[data-scroll], a[href^="#"]:not([href^="#/"])'), leaves: el.matches("a[href]") && !el.target && el.pathname !== location.pathname };
     }, i);
     if (!shot) continue;
     probed++;
     /* Look for the answer until it shows, for as long as a slow machine may need: a fixed pause was
        too short for a smooth scroll under load, and too long for everything else. */
     let answered = false;
-    for (let waited = 0; !answered && waited < (shot.opensTab || shot.leaves ? 3000 : 1600); waited += 60) {
+    for (let waited = 0; !answered && waited < (shot.opensTab || shot.leaves || shot.scrolls ? 4000 : 1600); waited += 60) {
       await page.waitForTimeout(60);
       answered = page_of(page.url()) !== page_of(BASE) || popped > poppedBefore;
       if (answered || shot.opensTab || shot.leaves) continue;      // a link to another page has answered once it is open, not before
@@ -266,7 +295,8 @@ const chips = await page.$$("#ai-chips button");
 check("it suggests somewhere to start", chips.length >= 4, chips.length + " suggestions");
 const saidBefore = (await page.$$("#ai-log .ai-msg.bot")).length;
 await chips[0].click();
-await page.waitForTimeout(600);
+/* the first answer is looked up, and the demo's three days are read for it */
+await until(() => !document.querySelector("#ai-log .ai-typing"), null, 20000);
 check("a suggestion is answered", (await page.$$("#ai-log .ai-msg.bot")).length === saidBefore + 1);
 check("the answer carries its source",
   (await page.$$eval("#ai-log .ai-src", (els) => els.length)) >= 1);
@@ -279,7 +309,7 @@ const DECLINED = "do not have an answer";
 async function ask(question) {
   await page.fill("#ai-input", question);
   await page.press("#ai-input", "Enter");
-  await page.waitForTimeout(500);
+  await until(() => !document.querySelector("#ai-log .ai-typing"), null, 12000);
   return page.$eval("#ai-log .ai-msg.bot:last-child", (el) => el.textContent.trim());
 }
 
@@ -337,16 +367,16 @@ check("the close button closes it", !(await page.$eval("#ai-panel", (el) => el.c
 
 /* ─────────────────────────────────────────────────── the side scroller */
 await reset("home");
-await page.evaluate(() => document.querySelector("#sources").scrollIntoView({ block: "center" }));
+await page.evaluate(() => document.querySelector("#reads").scrollIntoView({ block: "center" }));
 await page.waitForTimeout(450);
 const at = () => page.evaluate(() => document.querySelector("#marquee").scrollLeft);
-const runs = await page.$$("#sources .mq-run");
-const span = await page.$eval("#sources .mq-run", (el) => el.getBoundingClientRect().width);
-const track = await page.$eval("#sources .mq-track", (el) => el.getBoundingClientRect().width);
+const runs = await page.$$("#reads .mq-run");
+const span = await page.$eval("#reads .mq-run", (el) => el.getBoundingClientRect().width);
+const track = await page.$eval("#reads .mq-track", (el) => el.getBoundingClientRect().width);
 check("the rail is built from three identical runs", runs.length === 3 && Math.abs(track - span * 3) < 3,
   "a shift of exactly one run has to be invisible");
 check("the second and third runs are hidden from assistive tech",
-  await page.$$eval("#sources .mq-run", (els) => els.slice(1).every((e) => e.getAttribute("aria-hidden") === "true")));
+  await page.$$eval("#reads .mq-run", (els) => els.slice(1).every((e) => e.getAttribute("aria-hidden") === "true")));
 
 const before = await at();
 await page.waitForTimeout(1400);
@@ -420,7 +450,7 @@ check("the icon flips to its opposite",
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForTimeout(900);
 check("the choice survives a reload", await page.evaluate(() => document.documentElement.dataset.theme) === "dark");
-check("dark mode still draws the charts", (await page.$$("#gauge-landing svg")).length === 1);
+check("dark mode still draws the page", (await page.$$("#cv a")).length > 60);
 await page.click("#theme-btn");
 await page.waitForTimeout(900);
 check("the theme button switches back to light", await page.evaluate(() => document.documentElement.dataset.theme) === "light");
@@ -672,14 +702,8 @@ for (const width of [390, 768, 1280]) {
   const overflow = await page.evaluate(() =>
     document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("no sideways scroll at " + width + "px", overflow === 0, overflow + "px over");
-  const fit = await page.evaluate(() => {
-    const frame = document.querySelector("#preview").getBoundingClientRect();
-    const shot = document.querySelector("#preview-scaler .console").getBoundingClientRect();
-    return { left: shot.left - frame.left, right: frame.right - shot.right, width: shot.width };
-  });
-  check("the hero mock sits inside its frame at " + width + "px",
-    fit.left > -2 && fit.right > -2 && fit.width > 40,
-    "left " + Math.round(fit.left) + ", right " + Math.round(fit.right));
+  const sheets = await page.$$eval("#stage .st-plane, #wk-panel, .vd-card, .rn-code", (all) => all.map((el) => el.getBoundingClientRect()).filter((r) => r.left < -1 || r.right > innerWidth + 1).length);
+  check("the hero's sheets and every panel stay on the page at " + width + "px", sheets === 0, sheets + " over the edge");
 }
 await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -689,7 +713,7 @@ const stillErrors = [];
 still.on("pageerror", (e) => stillErrors.push(e.message));
 await still.goto(BASE, { waitUntil: "domcontentloaded" });
 await still.waitForTimeout(1000);
-await still.evaluate(() => document.querySelector("#sources").scrollIntoView({ block: "center" }));
+await still.evaluate(() => document.querySelector("#reads").scrollIntoView({ block: "center" }));
 await still.waitForTimeout(400);
 const quiet0 = await still.evaluate(() => document.querySelector("#marquee").scrollLeft);
 await still.waitForTimeout(1200);
@@ -698,7 +722,9 @@ check("the rail holds still for prefers-reduced-motion", Math.abs(quiet1 - quiet
 await still.evaluate(() => scrollTo(0, 0));
 await still.waitForTimeout(300);
 check("reduced motion still reveals the sections",
-  await still.$eval("#how .rise", (el) => getComputedStyle(el).opacity === "1"));
+  await still.$eval("#reads.rise", (el) => getComputedStyle(el).opacity === "1"));
+check("and shows the whole attack at once, with nothing to pause", await still.evaluate(() => document.querySelectorAll("#st-say li").length >= 5 && document.querySelector("#st-play").hidden &&
+  document.getAnimations().filter((a) => a.playState === "running").length === 0));
 await still.click("#theme-btn");
 await still.waitForTimeout(500);
 check("the theme button works without the wipe",

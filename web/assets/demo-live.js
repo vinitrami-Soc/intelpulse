@@ -56,9 +56,10 @@
       id: result.case_id, title: alert.title, verdict: result.verdict, max_score: result.score, indicator_count: result.indicator_count, source: "detection",
       analyst: null, duration_ms: result.duration_ms, created_at: iso(at || Date.now()), status: "new", assignee: null, closed_reason: null, closed_at: null,
       ticket_count: 0, held: false, input_deleted_at: null, created_by: 1, alert_id: alert.id, result: result, priority: worse(alert.level, result.verdict), notes: [], timeline: [],
-      alert: { title: alert.title, severity: alert.level, description: rule ? rule.description : "", entities: alert.entities,
+      alert: { source: "intelpulse", alert_id: "alert-" + alert.id, title: alert.title, severity: alert.level, attack_techniques: alert.techniques.map((t) => t.id), first_seen: iso(alert.first), last_seen: iso(alert.last), description: rule ? rule.description : "", entities: alert.entities,
         evidence: alert.events.map((e) => ({ time: iso(e.t), label: e.fields["event.dataset"], text: e.message })) }
     };
+    result.alert = made.alert;                            /* the report is about the alert, not only its indicators */
     write(made, "triage.completed", {}, at);
     write(made, "alert.received", { source: "intelpulse", severity: alert.level }, at);
     cases.unshift(made);
