@@ -249,6 +249,25 @@ something. See [The assistant, and what it is not](#the-assistant-and-what-it-is
 
 ![The assistant](screenshots/site-assistant.png)
 
+## The console, a window to work in
+
+A marketing page wants attention; a tool wants to get out of the way. The console takes the whole
+window: a rail with every pane in view (no accordions), a bar across the top that stays, and the pane.
+`web/assets/console.css` holds it, built from `suite.css`'s tokens and with no colour of its own, which a
+guard checks.
+
+- **A list beside its detail** for alerts, rules and entities, because the work is going from one to the
+  next. Under 1,100 px it is one at a time. Everything open is in the address.
+- **The keyboard first**: `Ctrl K` anywhere, `/` for the pane's own filter, `J` and `K` through a list.
+- **A level is one colour wherever it is drawn**: critical in ink, high in flame, medium in slate, low in
+  azure. Every pair was measured, for full colour vision (19 OKLab or more apart) and for red-green
+  blindness (13 or more). A label, a glyph or a legend is always beside it.
+- **More events is not bad news**, so the volume chart is azure and grey and its change has no colour.
+- **Charts are read three ways**: a tooltip under the pointer, the arrow keys, and the same numbers as a
+  table underneath.
+- **Text from a log is somebody else's.** It is escaped where it is drawn, never becomes a link, and a
+  spreadsheet export cannot start a formula.
+
 ## The site and the console
 
 `web/index.html` is the page a visitor lands on: a light, sky-gradient marketing

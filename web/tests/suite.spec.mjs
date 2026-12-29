@@ -77,6 +77,10 @@ check("the hero mock is inert", await page.$eval("#preview-scaler", (el) =>
 /* ───────────────────────── every visible control answers when clicked */
 /* The page's own CSP forbids inline script — which is the point of having it —
    so the probe goes in through the debugger rather than a <script> tag. */
+const inert = [];
+let probed = 0;
+const page_of = (url) => url.split("#")[0];
+function probeOf(page) {
 const installProbe = () => page.evaluate(() => {
   window.__probe = {
     mut: 0,
@@ -97,9 +101,6 @@ const installProbe = () => page.evaluate(() => {
   new MutationObserver((records) => { window.__probe.mut += records.length; })
     .observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
 });
-await installProbe();
-
-const page_of = (url) => url.split("#")[0];
 async function reset(where) {
   /* Some controls are ordinary links to the workbench or the graph. Following
      one is a correct answer, not a failure — come back and carry on. */
@@ -117,26 +118,12 @@ async function reset(where) {
      1000px viewport. Settling the reveal animation was tried first and did not
      remove it. This made it rarer but not gone; the probe below re-measures. */
   await page.evaluate((w) => {
-    location.hash = w === "console" ? "#/console" : "#/home";
+    location.hash = "#/" + w;
     scrollTo({ top: 0, behavior: "instant" });
   }, where);
   await page.waitForTimeout(260);
-  if (where === "console") {
-    await page.evaluate(() => {
-      const shell = document.querySelector("#console-full");
-      if (shell && shell.classList.contains("compact")) document.querySelector("#c-collapse")?.click();
-      document.querySelectorAll("#side-nav-full [data-group]").forEach((g) => {
-        if (g.getAttribute("aria-expanded") !== "true") g.click();
-      });
-      [...document.querySelectorAll("#side-nav-full .nav-item")]
-        .find((n) => n.dataset.pane === "dashboard")?.click();
-    });
-    await page.waitForTimeout(480);
-  }
 }
 
-const inert = [];
-let probed = 0;
 /* A link with target="_blank" answers a click by opening a new tab and leaves
    this page exactly as it was, so none of the signals below can see it. The
    footer grew its first such links (the source code, the scoring doc, the
@@ -150,14 +137,16 @@ let probed = 0;
    Only navigations are stubbed: fonts and the like still load for real. */
 let popped = 0;
 page.context().on("page", (tab) => { popped++; tab.close().catch(() => {}); });
-await page.context().route((url) => url.hostname !== new URL(BASE).hostname, (route) =>
+const stubbed = page.context().route((url) => url.hostname !== new URL(BASE).hostname, (route) =>
   route.request().isNavigationRequest()
     ? route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>stub</title>" })
     : route.continue());
-async function sweep(where) {
+async function sweep(where, part, parts) {
+  await stubbed;
+  await installProbe();
   await reset(where);
   const total = await page.evaluate(() => window.__probe.list().length);
-  for (let i = 0; i < total; i++) {
+  for (let i = part; i < total; i += parts) {
     /* Read before the click: a stubbed popup can be reported before this
        evaluate resolves, and a count taken after it would already include it. */
     const poppedBefore = popped;
@@ -215,12 +204,13 @@ async function sweep(where) {
     }, i);
     if (!shot) continue;
     probed++;
-    await page.waitForTimeout(360);
-    for (let waited = 0; shot.opensTab && popped === poppedBefore && waited < 3000; waited += 100) {
-      await page.waitForTimeout(100);
-    }
-    let answered = page_of(page.url()) !== page_of(BASE) || popped > poppedBefore;
-    if (!answered) {
+    /* Look for the answer until it shows, for as long as a slow machine may need: a fixed pause was
+       too short for a smooth scroll under load, and too long for everything else. */
+    let answered = false;
+    for (let waited = 0; !answered && waited < (shot.opensTab ? 3000 : 1600); waited += 60) {
+      await page.waitForTimeout(60);
+      answered = page_of(page.url()) !== page_of(BASE) || popped > poppedBefore;
+      if (answered || shot.opensTab) continue;
       const now = await page.evaluate(() => ({
         mut: window.__probe.mut, hash: location.hash, y: Math.round(scrollY), before: window.__probe.before
       })).catch(() => null);
@@ -231,8 +221,20 @@ async function sweep(where) {
     await reset(where);
   }
 }
-await sweep("home");
-await sweep("console");
+return { reset, sweep };
+}
+/* The console's own controls, pane by pane, are siem.spec.mjs's. Each click is followed by a pause to
+   see its answer, so four windows share the list. */
+await Promise.all([0, 1, 2, 3].map(async (part) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const own = await context.newPage();
+  own.on("pageerror", (e) => errors.push(e.message));
+  await own.goto(BASE, { waitUntil: "domcontentloaded" });
+  await own.waitForTimeout(900);
+  await probeOf(own).sweep("home", part, 4);
+  await context.close();
+}));
+const { reset } = probeOf(page);
 check("every visible control answers a click", inert.length === 0,
   inert.length ? probed + " probed, dead: " + inert.slice(0, 6).join("; ") : probed + " controls probed");
 
@@ -403,6 +405,11 @@ check("the rail resumes when the cursor leaves", (await at()) - left0 > 8);
 /* The nav tucks away while you scroll down, so come back to the top first. */
 await page.evaluate(() => scrollTo(0, 0));
 await page.waitForTimeout(500);
+/* the sweep pressed the theme button on its way: start from light whatever it left */
+if (await page.evaluate(() => document.documentElement.dataset.theme) === "dark") {
+  await page.click("#theme-btn");
+  await page.waitForTimeout(900);
+}
 await page.click("#theme-btn");
 await page.waitForTimeout(900);
 check("the theme button switches to dark", await page.evaluate(() => document.documentElement.dataset.theme) === "dark");
@@ -421,12 +428,13 @@ await page.evaluate(() => { location.hash = "#/console"; });
 await page.waitForTimeout(700);
 check("the console route shows the console", await page.$eval("#page-console", (el) => !el.hidden));
 check("the console route hides the landing page", await page.$eval("#page-home", (el) => el.hidden));
-check("the nav call-to-action offers the way back",
-  (await page.$eval("#nav-cta", (el) => el.textContent)).includes("Back to site"));
-check("the console renders its metrics", (await page.$$("#console-body .kpi")).length === 4);
-check("the console renders the findings table", (await page.$$("#console-body .table tbody tr")).length >= 4);
-check("the console links on to the live workbench",
-  (await page.$eval("#console-body .head-right a", (el) => el.getAttribute("href"))) === "#/console/workbench");
+check("the console takes the whole window, without the site's nav", await page.evaluate(() => {
+  const box = document.querySelector("#console-full").getBoundingClientRect();
+  return box.left === 0 && box.width === document.documentElement.clientWidth && getComputedStyle(document.querySelector("#nav")).display === "none";
+}));
+await page.waitForSelector("#ov-risk .risk li");
+check("the console renders its metrics", (await page.$$("#console-body .kpi .val")).length === 4);
+check("the console offers the way back to the site", await page.$eval('.side-foot a[href="#/home"]', (el) => el.checkVisibility()));
 
 await page.evaluate(() => {
   [...document.querySelectorAll("#side-nav-full .nav-item")].find((n) => n.dataset.pane === "campaigns")?.click();
@@ -459,22 +467,12 @@ await page.click("#c-collapse");
 await page.waitForTimeout(420);
 check("the sidebar comes back", await page.$eval("#console-full", (el) => !el.classList.contains("compact")));
 
-const firstSeg = await page.$("#console-body .seg button:nth-child(2)");
-const bandsBefore = await page.$$eval("#console-body [data-sev] span", (n) => n.length);
-await firstSeg.click();
-await page.waitForTimeout(400);
-check("a severity filter redraws the bar",
-  (await page.$$eval("#console-body [data-sev] span", (n) => n.length)) !== bandsBefore ||
-  (await page.$eval("#console-body .seg button:nth-child(2)", (b) => b.getAttribute("aria-pressed"))) === "true");
-
-/* The findings table is the one thing wide enough to burst its card: nowrap
+/* The sources table is the one thing wide enough to burst its card: nowrap
    cells made an auto-layout table grow straight through the panel edge. */
 for (const width of [1440, 1024, 390]) {
   await page.setViewportSize({ width, height: 900 });
   await page.evaluate(() => {
-    location.hash = "#/console";
-    [...document.querySelectorAll("#side-nav-full .nav-item")]
-      .find((n) => n.dataset.pane === "dashboard")?.click();
+    location.hash = "#/console/sources";
   });
   await page.waitForTimeout(700);
   const fit = await page.evaluate(() => {
@@ -487,7 +485,7 @@ for (const width of [1440, 1024, 390]) {
       page: document.documentElement.scrollWidth - document.documentElement.clientWidth
     };
   });
-  check("the findings table stays inside its card at " + width + "px",
+  check("a wide table stays inside its card at " + width + "px",
     !!fit && fit.spill <= 0 && fit.page === 0,
     fit ? "spill " + fit.spill + "px, page over " + fit.page + "px" : "no table found");
 }
@@ -543,7 +541,7 @@ check("and it survives a reload",
    The first Tab should offer a way past them — and taking it must not navigate. */
 for (const [where, hash, target] of [
   ["the site", "#/home", "page-home"],
-  ["the console", "#/console/all-findings", "console-body"]
+  ["the console", "#/console/indicators", "console-body"]
 ]) {
   await page.evaluate((h) => { location.hash = h; }, hash);
   /* Reload rather than blur: it is the only way to be sure the tab sequence
@@ -561,32 +559,6 @@ for (const [where, hash, target] of [
     (await page.evaluate(() => document.activeElement.id)) + " @ " + (await page.evaluate(() => location.hash)));
 }
 
-/* A panel with no rows should say why, not sit blank under its heading. The
-   dataset is bundled today, which is exactly why the empty branch is easy to
-   forget — it never fires until the data comes from somewhere real. */
-await page.evaluate(() => { location.hash = "#/console/dashboard"; });
-await page.waitForTimeout(800);
-check("the console fills in behind its skeleton",
-  (await page.$$(".skeleton")).length === 0 &&
-  (await page.$$eval("#console-panels .card", (e) => e.length)) >= 4,
-  (await page.$$eval("#console-panels .card", (e) => e.length)) + " panels");
-
-await page.evaluate(() => { window.IntelPulseSuite.data.findings.length = 0; });
-await page.evaluate(() => { location.hash = "#/console/sources"; });
-await page.waitForTimeout(600);
-await page.evaluate(() => { location.hash = "#/console/dashboard"; });
-await page.waitForTimeout(800);
-const emptied = await page.$$eval(".empty-state", (els) =>
-  els.map((el) => el.textContent.replace(/\s+/g, " ").trim()));
-check("an empty dataset renders a reason, not a blank table",
-  emptied.length >= 1 && /No indicators yet/.test(emptied[0] || ""),
-  emptied[0] || "(nothing)");
-check("the empty state says what would fill it",
-  /workbench/i.test(emptied[0] || ""), (emptied[0] || "").slice(0, 70));
-
-await page.reload({ waitUntil: "domcontentloaded" });
-await page.waitForTimeout(1100);
-
 /* A hash is user input. "#/console/__proto__" is a URL anyone can type, and a
    bare object lookup answers it with Object.prototype, or with a function
    ("constructor", "hasOwnProperty") that is then called. */
@@ -602,12 +574,12 @@ for (const junk of ["__proto__", "constructor", "hasOwnProperty", "toString", "n
    body back to the dashboard leaves the URL and the sidebar lying about it. */
 await page.evaluate(() => { location.hash = "#/console/sources"; });
 await page.waitForTimeout(600);
-await page.click("#theme-btn");
+await page.click("#c-theme");
 await page.waitForTimeout(900);
 check("flipping the theme keeps the open view",
   (await page.$eval("#console-body h3", (h) => h.textContent)).includes("Intelligence sources"),
   await page.$eval("#console-body h3", (h) => h.textContent.trim()));
-await page.click("#theme-btn");
+await page.click("#c-theme");
 await page.waitForTimeout(900);
 
 /* The theme toggle swaps inside document.startViewTransition() with a 560ms
@@ -640,7 +612,7 @@ const chrome = async () => page.evaluate(() => {
   };
 });
 
-for (const [where, hash] of [["the site", "#/home"], ["the console", "#/console/dashboard"]]) {
+for (const [where, hash, theme] of [["the site", "#/home", "#theme-btn"], ["the console", "#/console/dashboard", "#c-theme"]]) {
   // Instant: a smooth scroll to the top is an animation too.
   await page.evaluate((h) => { location.hash = h; scrollTo({ top: 0, behavior: "instant" }); }, hash);
   await page.waitForTimeout(700);
@@ -648,7 +620,7 @@ for (const [where, hash] of [["the site", "#/home"], ["the console", "#/console/
   const light = await chrome();
   check("the browser chrome matches " + where, light.meta === light.paint,
     light.meta + " vs " + light.paint + " (" + light.where + ")");
-  await page.click("#theme-btn");
+  await page.click(theme);
   await page.waitForTimeout(900);
   await themeSettled();
   const dark = await chrome();
@@ -656,7 +628,7 @@ for (const [where, hash] of [["the site", "#/home"], ["the console", "#/console/
     dark.meta + " vs " + dark.paint);
   check("so the chrome changed with the theme", light.meta !== dark.meta,
     light.meta + " \u2192 " + dark.meta);
-  await page.click("#theme-btn");
+  await page.click(theme);
   await page.waitForTimeout(900);
 }
 
@@ -737,7 +709,7 @@ await page.evaluate(() => { location.hash = "#/console/settings"; });
 await page.waitForTimeout(500);
 check("the demo opens the overview for a server-only pane's address",
   await page.evaluate(() => !document.querySelector("#nav-workspace") && !document.querySelector("#st-providers") &&
-    /Welcome back/.test(document.querySelector("#console-body h3")?.textContent || "")));
+    /Overview/.test(document.querySelector("#console-body h3")?.textContent || "")));
 
 /* ──────────────────────────── the product, privacy and help pages (spec 9.5) */
 const docs = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -805,7 +777,7 @@ await docs.close();
    on the site and in the console, and says so instead of pretending. */
 await page.goto(BASE + "#/console/surface", { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#c-signin", { timeout: 5000 }).catch(() => {});
-check("the console's header offers Sign in in the demo",
+check("the console offers Sign in in the demo",
   await page.evaluate(() => document.querySelector("#c-signin")?.getAttribute("href") === "#/signin"));
 check("the site's nav offers Sign in",
   await page.evaluate(() => [...document.querySelectorAll("[data-signin-link]")].some((a) => a.getAttribute("href") === "#/signin")));

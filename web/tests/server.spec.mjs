@@ -138,17 +138,49 @@ for (const title of ["Campaign suite: first", "Campaign suite: second"]) {
   check("a case names the blocked address: " + title, run.status === 200 && run.body.verdict !== "informational",
     run.status + " " + (run.body && run.body.verdict));
 }
-const stats = (await api("/api/stats")).body;
 
-await view("dashboard", "#sv-kpis .kpi");
-const kpis = await page.$$eval("#sv-kpis .kpi", (cards) => cards.map((c) => [c.querySelector("b").textContent, c.querySelector(".val").textContent]));
-check("the overview counts the workspace's open cases", kpis.some(([label, value]) => label === "Open cases" && Number(value) === stats.open),
-  JSON.stringify(kpis) + " vs open " + stats.open);
-const banded = await page.$$eval("[data-sv-sev] span", (spans) => spans.reduce((n, s) => n + parseInt(s.textContent, 10), 0));
-check("its severity bar adds up to the workspace's cases", banded === stats.cases, banded + " vs " + stats.cases);
-check("the header says live, in the workspace, not sample data",
-  /Acme SOC/.test(await text("#c-workspace")) && !/sample data/i.test(await text("#console-body .console-head")));
-check("no sample indicator is shown", !/203\.0\.113\.10|cdn\.example\.org/.test(await text("#console-panels")));
+// ——————————————————————————————————————— the SIEM, over the server's own API
+const reads = (fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout: timeout || 8000 }).then(() => true, () => false);
+await view("dashboard", ".first-run");
+check("a server with no logs says how to send some", /No logs yet/.test(await text(".first-run")) && (await page.$('.first-run a[href="#/console/logs"]')) !== null);
+check("the rail says who is signed in and where", /Acme SOC/.test(await text("#c-workspace")) && !/synthetic/i.test(await text(".side-foot")));
+check("nothing of the demo is offered", await page.evaluate(() => document.querySelector("#c-launch").hidden && document.querySelector("#c-live").hidden));
+await page.click("[data-sample]");
+check("the sample days load from the browser", await reads(() => document.querySelectorAll("#ov-kpis .val").length === 4, null, 40000), await text("#first-note"));
+const seen = (await api("/api/siem/overview?hours=24")).body;
+const kpis = await page.$$eval("#ov-kpis .val", (v) => v.map((x) => x.textContent.trim()));
+check("the overview shows the server's own numbers", kpis[0] === String(Object.values(seen.active).reduce((a, b) => a + b, 0)) && seen.events > 2000, kpis.join(", ") + " of " + seen.events + " events");
+const HOSTILE_LOG = '<img src=x onerror="window.__pwned=3">';
+const taken = await api("/api/events", { method: "POST", headers: { "Content-Type": "application/x-ndjson" }, body: JSON.stringify({ EventID: 1102, Channel: "Security", Computer: HOSTILE_LOG, SubjectUserName: HOSTILE_LOG }) });
+check("a log is taken in over the API", taken.status === 202 && taken.body.alerts === 1, JSON.stringify(taken.body));
+await view("alerts", ".split-list .al");
+await reads((h) => document.querySelector(".split-list").textContent.includes(h), HOSTILE_LOG);
+check("its alert is in the queue, and its markup is text", (await text(".split-list")).includes(HOSTILE_LOG) && await page.evaluate(() => window.__pwned === undefined && !document.querySelector("#page-console img")));
+const top = (await api("/api/alerts?status=active&limit=1")).body.alerts[0];
+await view("alerts/" + top.id, "[data-case]");
+await page.click("[data-case]");
+check("an alert opens a case on the server", await reads(() => document.querySelector('.dt-acts a[href*="#/console/cases"]')) && Boolean((await api("/api/alerts/" + top.id)).body.case_id), top.title);
+await page.selectOption("[data-close]", "benign");
+await page.waitForTimeout(500);
+check("and is closed with a verdict", (await api("/api/alerts/" + top.id)).body.verdict === "benign");
+const patched = writes.find((w) => w.path === "/api/alerts" && w.method === "PATCH");
+check("with the session's CSRF token on the write", Boolean(patched && patched.headers["x-csrf-token"]));
+await view("search?h=72&q=" + encodeURIComponent("outcome:failure | stats count by src"), ".table.stats tbody tr");
+const figures = (await api("/api/search?hours=72&q=" + encodeURIComponent("outcome:failure | stats count by src"))).body.stats.rows;
+check("the search runs in the database", (await text(".table.stats .fig.mono")) === String(figures[0][1]), await text(".table.stats .fig.mono"));
+await view("detections/new", "#nr");
+await page.click('[data-as="sigma"]');
+await page.fill("#nr-s", "title: Suite rule\nname: suite_rule\nlogsource: {category: any}\ndetection:\n  a: {user.name: j.okafor}\n  condition: a\nlevel: low\n");
+await page.click("[data-try]");
+check("a Sigma rule is tried on the stored events", await reads(() => /alerts? from/.test(document.querySelector("#nr-out").textContent)), await text(".nr-found"));
+await page.click("#nr .btn-dark");
+check("and kept", await reads(() => /suite_rule/.test(location.hash)) && (await api("/api/rules")).body.some((r) => r.id === "suite_rule"), await hash());
+await view("entities/user/j.okafor", ".en-score");
+const okafor = (await api("/api/entity?kind=user&name=j.okafor")).body;
+check("a person's risk is the server's", (await text(".en-score b")) === String(okafor.risk.score), await text(".en-score b") + " and " + okafor.risk.score);
+await view("logs", "[data-sample-off]");
+await page.click("[data-sample-off]");
+check("one press takes the sample out again, and leaves the rest", await reads(() => /removed/.test(document.querySelector("#ls-said").textContent), null, 20000) && (await api("/api/search?hours=8000")).body.total === 1, await text("#ls-said"));
 
 await view("all-findings", "#sv-ind table, #sv-ind .empty-state");
 const indicators = (await api("/api/indicators?limit=200")).body;
@@ -159,20 +191,19 @@ check("including the one triaged above", /185\.220\.101\.34/.test(await text("#s
 
 await view("activity", "#sv-cases table");
 const allCases = (await api("/api/cases?limit=200")).body;
-check("the triage history lists every case", (await page.$$eval("#sv-cases tbody tr", (r) => r.length)) === allCases.length,
+check("Cases lists every open case", (await page.$$eval("#sv-cases tbody tr", (r) => r.length)) === allCases.length,
   allCases.length + " cases");
 check("a hostile case title is shown as text, never run", await page.evaluate(() =>
   window.__pwned === undefined && !document.querySelector("#sv-cases img") &&
   document.querySelector("#sv-cases").textContent.includes('<img src=x onerror="window.__pwned=1">')));
 await page.fill("#sv-q", "perimeter");
-await page.click("#sv-search button[type=submit]");
 await page.waitForFunction(() => document.querySelectorAll("#sv-cases tbody tr").length === 1, null, { timeout: 5000 }).catch(() => {});
 check("and searching finds the case by its title", /Server suite: perimeter block/.test(await text("#sv-cases")) &&
   (await page.$$eval("#sv-cases tbody tr", (r) => r.length)) === 1);
 const searched = await page.$eval("#sv-cases [data-hold]", (el) => el.dataset.hold);
 await page.click("#sv-cases [data-hold]");
 await page.waitForFunction(() => /Release/.test(document.querySelector("#sv-cases [data-hold]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
-check("an admin holds a case from the history", (await api("/api/cases/" + searched)).body.held === true);
+check("an admin holds a case", (await api("/api/cases/" + searched)).body.held === true);
 await page.click("#sv-cases [data-hold]");
 await page.waitForFunction(() => /^Hold$/.test(document.querySelector("#sv-cases [data-hold]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
 check("and releases it", (await api("/api/cases/" + searched)).body.held === false);
@@ -202,21 +233,11 @@ await page.waitForFunction(async ([id, uid]) => {
   return c.status === "in_progress" && c.assignee && c.assignee.id === uid;
 }, [caseId, me.id], { timeout: 5000, polling: 300 }).catch(() => {});
 const worked = (await api("/api/cases/" + caseId)).body;
-check("the queue's controls move the case: in progress, and taken", worked.status === "in_progress" && worked.assignee?.username === "ada",
+check("a row's controls move the case: in progress, and taken", worked.status === "in_progress" && worked.assignee?.username === "ada",
   worked.status + " / " + (worked.assignee && worked.assignee.username));
 const update = writes.find((w) => w.path === "/api/cases/" + caseId && w.method === "PATCH");
 check("each change carried the session's CSRF token", Boolean(update && update.headers["x-csrf-token"]));
 
-await view("surface", "#sv-assets table");
-check("the attack surface names the host the alerts named", /LON-WS-0442/.test(await text("#sv-assets")) &&
-  /j\.okafor/.test(await text("#sv-assets")));
-check("and a hostile host name is text, never markup", await page.evaluate(() =>
-  window.__pwned === undefined && !document.querySelector("#sv-assets svg[onload]") &&
-  document.querySelector("#sv-assets").textContent.includes('<svg onload="window.__pwned=2">')));
-await view("narratives", "#sv-stories .sv-card");
-check("the narratives tell the pushed alert's technique", /Impact/.test(await text("#sv-stories")) && /T1486/.test(await text("#sv-stories")));
-await view("tickets", "#sv-tickets .empty-state, #sv-tickets table");
-check("a workspace with no ticket says how to raise one", /No tickets yet/.test(await text("#sv-tickets")));
 await view("sources", "#sv-sources table");
 const providers = (await api("/api/sources")).body.providers;
 check("the sources view lists every provider the workspace has", (await page.$$eval("#sv-sources tbody tr", (r) => r.length)) === providers.length);

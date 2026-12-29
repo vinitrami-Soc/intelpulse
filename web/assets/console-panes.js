@@ -1256,7 +1256,7 @@
         } catch (_) {
           if (!alive) return;
           box.innerHTML = '<div class="empty-state"><b>The workspace\'s cases did not load</b>' +
-            "<span>Open Triage history to try again.</span></div>";
+            "<span>Open Cases to try again.</span></div>";
           return;
         }
         if (!alive) return;
@@ -1356,6 +1356,13 @@
     checkHealth();
     renderHistory();
     if (wb.result) renderResult(wb.result);
+    /* another pane handed something over to look up */
+    const shell = window.IntelPulseShell;
+    if (shell && shell.handed) {
+      q("#wb-input").value = wb.draft.text = shell.handed;
+      shell.handed = null;
+      runTriage();
+    }
 
     return function unmount() {
       alive = false;

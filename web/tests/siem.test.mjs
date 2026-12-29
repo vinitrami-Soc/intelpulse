@@ -68,6 +68,15 @@ test("a value written into a query finds itself and nothing else", () => {
   });
 });
 
+test("every rule and query can be written as the query that means it", () => {
+  const trees = E.rules.filter((r) => r.where).map((r) => r.where).concat(parity.queries.filter((q) => q[1]).map((q) => q[2]));
+  different(trees.map((t) => [t]), ([tree]) => {
+    const text = E.write(tree);
+    const again = E.compileTest(E.parseQuery(text).where), first = E.compileTest(tree);
+    views.forEach((view) => assert.equal(again(view), first(view), text));
+  });
+});
+
 test("every rule makes the same alerts of the same logs", () => {
   different(parity.cases, ([timed, alerts]) => {
     const events = timed.map(([at, record]) => { const event = E.parse(record, at); return { t: event.t, view: E.view(event) }; });

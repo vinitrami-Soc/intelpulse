@@ -137,15 +137,24 @@ def key_of(group: dict[str, str]) -> str:
     return "\n".join(f"{name}={fold(value)}" for name, value in sorted(group.items()))[:500]
 
 
+# Accounts every machine has, or that a guesser tries first. `root` on two servers is not one person:
+# joining them would tie unrelated attacks together. The host in the same event carries the risk.
+SHARED = frozenset({"root", "admin", "administrator", "system", "guest", "test", "user", "ubuntu", "oracle", "postgres", "pi", "nobody",
+                    "anonymous", "anonymous logon", "local service", "network service", "www-data", "daemon", "ec2-user"})
+
+
+ENTITY_FIELDS = (("host.name", "host"), ("user.name", "user"), ("user.target.name", "user"), ("source.ip", "ip"), ("destination.ip", "ip"))
+
+
 def entities_of(event: Event) -> list[dict[str, str]]:
-    """The hosts, people and addresses in an event."""
-    found = []
-    for name, kind in (("host.name", "host"), ("user.name", "user"), ("user.target.name", "user"),
-                       ("source.ip", "ip"), ("destination.ip", "ip")):
+    """The hosts, people and addresses an event names, each once."""
+    found: list[dict[str, str]] = []
+    for name, kind in ENTITY_FIELDS:
         value = event.get(name)
-        entity = {"kind": kind, "name": value}
-        if value and entity not in found:
-            found.append(entity)
+        if kind == "user" and value and (fold(value) in SHARED or value.endswith("$")):
+            continue
+        if value and {"kind": kind, "name": value} not in found:
+            found.append({"kind": kind, "name": value})
     return found
 
 

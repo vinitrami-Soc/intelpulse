@@ -20,6 +20,21 @@ JSON report are the public interface.
     logs it must catch and logs it must not. Community rules load too: 3,460 of SigmaHQ's 3,807,
     which catch 465 of its 470 recorded attacks (`scripts/sigma_check.py`).
 
+- **A SIEM's console.** It takes the whole window: a rail, a bar across the top with the time range, and
+  `Ctrl K` to go anywhere or find anything.
+  - **Overview**: open alerts, events, how fast alerts are picked up, what is most at risk, and where
+    in an attack it all sits. Every number is counted from events.
+  - **Alerts**: a list beside its detail, worked with the keyboard (`J`, `K`, `A`, `X`), with what to
+    do, what else happened, and the lines behind it.
+  - **Search**: fields, words or figures, with suggestions, common values, a chart to press, saved
+    searches, and CSV or JSON.
+  - **Detections**: each rule in plain words and as the search it is; off, another level, exceptions;
+    a new one from a search or as Sigma, tried on the last days first; ATT&CK coverage.
+  - **Entities**: a host's, a person's or an address's risk, with the arithmetic.
+  - **Log sources**: who sends, who has stopped, how to send, and a box to paste any log into.
+- **The demo is the product.** It runs the real engine in the tab on three synthetic days of raw logs,
+  keeps them coming, and has five attacks to launch and watch being caught.
+- Settings has how long log events are kept, and Server the daily event budget.
 - **The SIEM's storage and API.** Send logs to `POST /api/events` as text, NDJSON or JSON, gzip or
   plain; to Splunk's collector addresses, so Vector, Fluent Bit, OpenTelemetry and Docker send here
   as they are; or as syslog (`python -m app.cli syslog`, the deploy kit's `syslog` profile). An
@@ -40,6 +55,10 @@ JSON report are the public interface.
 
 ### Changed
 
+- Triage queue, Triage history and SOC tickets are one pane, **Cases**; Attack surface is **Entities**;
+  Attack narratives are in **Campaigns** and in each alert. The old addresses still open them.
+- Accounts every machine has (`root`, `Administrator`, `SYSTEM`) are not counted as one person, so they
+  no longer tie unrelated attacks together.
 - One person has one name: `alice@example.com` (Okta, Entra), `CORP\alice` and `alice` are the user
   `alice`, with the address and the domain beside it, so risk adds up across sources.
 - A regular expression in a search or a rule means the same in Python, Postgres and the browser. What
@@ -64,6 +83,7 @@ JSON report are the public interface.
 
 ### Removed
 
+- The demo's typed figures. The overview said 127 open findings over a bar that added up to 40.
 - `bulk_triage`, a task nothing called, and `VIRUSTOTAL_API_KEY`, a setting nothing read.
 
 ## [2.1.0] - 2026-11-05

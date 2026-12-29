@@ -29,6 +29,7 @@ test-ui: ## browser security + UX tests (needs playwright; serve web/ on :8123 f
 	node web/tests/suite.spec.mjs
 	node web/tests/mobile.spec.mjs
 	node web/tests/security.spec.mjs
+	node web/tests/siem.spec.mjs
 
 test-server: ## the console against a real, new server on SQLite (needs playwright)
 	@rm -f /tmp/intelpulse-server-spec.db

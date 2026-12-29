@@ -21,7 +21,7 @@ import yaml
 
 from . import attack
 from .parse import known_fields
-from .query import MAX_DEPTH, Node, QueryError, check_regex, literal, network, number, simplify
+from .query import MAX_DEPTH, Node, QueryError, check_regex, network, number, simplify
 
 LEVELS = ("informational", "low", "medium", "high", "critical")
 CORRELATIONS = ("event_count", "value_count", "value_sum", "temporal", "temporal_ordered")
@@ -530,4 +530,4 @@ def from_query(title: str, where: Node, *, level: str, group_by: list[str], slug
             "source": "search", "silent": False}
 
 
-__all__ = ["LEVELS", "SigmaError", "from_query", "literal", "load", "span"]
+__all__ = ["LEVELS", "SigmaError", "from_query", "load", "span"]
