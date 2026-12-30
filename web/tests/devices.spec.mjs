@@ -14,6 +14,7 @@ async function once(n, parallel) {
   runs++;
   for (let i = 0; i < 45; i++) {
     await page.keyboard.press("Tab");
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
     let out = "";
     for (let w = 0; w < 15; w++) {
       out = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.bottom < 1 || r.top > innerHeight - 1 ? [document.activeElement.textContent.trim().slice(0, 20), Math.round(r.top), Math.round(scrollY)].join(" ") : ""; });
