@@ -31,7 +31,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
 
@@ -46,6 +49,7 @@ MAX_DEPTH = 40
 MAX_TERMS = 400
 MAX_ROWS = 1_000
 REGEX_SECONDS = 0.05
+REGEX_BATCH = 1.0          # seconds one pattern may take over a whole batch of events
 REGEX_INPUT = 4_096
 
 # What an analyst types -> the fields it means.
@@ -344,12 +348,42 @@ def _regex(pattern: str) -> regex.Pattern:
     return regex.compile(regex_source(pattern), regex.DOTALL)
 
 
+class _Patience(threading.local):
+    """What each pattern has cost in this thread since `patience()` began."""
+    spent: dict[str, float] | None = None
+    total = 0.0
+
+
+_patience = _Patience()
+
+
+@contextmanager
+def patience() -> Iterator[dict[str, float]]:
+    """Around many tests in one thread. A pattern that has had its second is not asked again, and once
+    five are gone a twentieth is enough: a rule nobody can afford costs its own workspace a batch's
+    delay, not the server. Gives what each pattern spent."""
+    _patience.spent, _patience.total = {}, 0.0
+    try:
+        yield _patience.spent
+    finally:
+        _patience.spent = None
+
+
 def regex_found(pattern: str, value: str) -> bool:
     """Found in the value; False when it takes too long, so one bad rule cannot stop the intake."""
-    try:
-        return _regex(pattern).search(value[:REGEX_INPUT], timeout=REGEX_SECONDS) is not None
+    spent = _patience.spent
+    if spent is not None and spent.get(pattern, 0.0) > (REGEX_BATCH if _patience.total < 5 * REGEX_BATCH else REGEX_BATCH / 20):
+        return False
+    began = time.perf_counter()
+    try:       # concurrent: other threads, the one that answers requests among them, run meanwhile
+        return _regex(pattern).search(value[:REGEX_INPUT], timeout=REGEX_SECONDS, concurrent=True) is not None
     except TimeoutError:
         return False
+    finally:
+        if spent is not None:
+            took = time.perf_counter() - began
+            spent[pattern] = spent.get(pattern, 0.0) + took
+            _patience.total += took
 
 
 @lru_cache(maxsize=1024)

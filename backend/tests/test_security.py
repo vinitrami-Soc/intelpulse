@@ -9,7 +9,7 @@ import pytest
 
 from app.config import settings
 from app.logging_config import mask
-from app.net import EgressBlocked, assert_allowed, is_blocked_address
+from app.net import EgressBlocked, assert_allowed, build_client, is_blocked_address
 from app.security import SlidingWindowLimiter, limiter
 
 
@@ -28,13 +28,15 @@ def reset_limiter():
         "127.0.0.1", "10.1.2.3", "192.168.1.10", "172.16.5.4",
         "169.254.169.254",          # cloud metadata — the one that matters
         "100.64.0.1", "0.0.0.0", "::1", "fd00::1",
+        # the same, written inside an IPv6 address: mapped, compatible, NAT64, 6to4
+        "::ffff:127.0.0.1", "::ffff:10.1.2.3", "::127.0.0.1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::",
     ],
 )
 def test_reserved_space_is_blocked(address):
     assert is_blocked_address(address) is True
 
 
-@pytest.mark.parametrize("address", ["1.1.1.1", "8.8.8.8", "185.220.101.34", "2606:4700::1111"])
+@pytest.mark.parametrize("address", ["1.1.1.1", "8.8.8.8", "185.220.101.34", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"])
 def test_public_space_is_allowed(address):
     assert is_blocked_address(address) is False
 
@@ -248,3 +250,24 @@ def test_credential_shaped_text_is_masked(line):
 def test_masking_leaves_ordinary_log_lines_intact():
     line = "triage completed for 185.220.101.34 in 612ms (verdict=critical)"
     assert mask(line) == line
+
+
+class _Endless(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        while True:
+            yield b"x" * 65_536
+
+
+@pytest.mark.parametrize("headers", [{}, {"content-encoding": "gzip"}])
+async def test_an_answer_from_a_typed_address_has_an_end(monkeypatch, headers):
+    """A tracker's address is whatever an admin typed. What it sends back is read into memory."""
+    async def outside(_host):
+        return ("93.184.216.34",)
+    async def endless(_self, request):
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(200, headers=headers, stream=_Endless(), request=request)
+    monkeypatch.setattr("app.net.resolve", outside)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", endless)
+    async with build_client(extra_hosts=frozenset({"jira.example.com"})) as client:
+        with pytest.raises(httpx.HTTPError):
+            await client.get("https://jira.example.com/rest")

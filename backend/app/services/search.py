@@ -6,18 +6,17 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, distinct, func, or_, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import ColumnElement, and_, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import LogEvent, SavedSearch
 from ..platform.errors import ApiError
 from ..siem import sql
 from ..siem.query import QueryError, parse
+from ..siem.sql import bounded
 from .detections import now_ms
 
 FACET_ROWS = 10_000         # the newest matches the common values are counted over
-SECONDS = 15                # a search that takes longer is stopped
 BUCKETS = 60
 STEPS = [n * 1000 for n in (1, 5, 10, 30, 60, 300, 600, 1800, 3600, 10_800, 21_600, 43_200, 86_400, 604_800)]
 FACETS = ("event.dataset", "event.action", "event.outcome", "host.name", "user.name", "source.ip", "destination.ip")
@@ -43,19 +42,6 @@ def window(start: int | None, end: int | None, hours: int = 24) -> tuple[int, in
     if end - start > MAX_RANGE_MS:
         raise ApiError(422, "range", "a search spans at most a year")
     return start, end
-
-
-async def bounded(db: AsyncSession, statement) -> Any:
-    """Run a search under a time limit, and say so in words when it runs out."""
-    if db.bind.dialect.name == "postgresql":
-        await db.execute(text(f"SET LOCAL statement_timeout = {SECONDS * 1000}"))
-    try:
-        return await db.execute(statement)
-    except DBAPIError as exc:
-        if "statement timeout" in str(exc.orig) or "canceling" in str(exc.orig):
-            raise ApiError(422, "slow", f"this search took more than {SECONDS} seconds: "
-                                        "make the time range shorter, or start with a host, a user or an address") from exc
-        raise
 
 
 def matching(db: AsyncSession, workspace_id: int, query: str, start: int, end: int) -> tuple[ColumnElement[bool], dict | None]:

@@ -5,7 +5,17 @@ import time
 
 import pytest
 
-from app.siem.query import QueryError, compile_test, fields_of, like_test, parse, simplify
+from app.siem.query import (
+    REGEX_BATCH,
+    QueryError,
+    compile_test,
+    fields_of,
+    like_test,
+    parse,
+    patience,
+    regex_found,
+    simplify,
+)
 
 EVENT = {
     "source.ip": "203.0.113.10", "destination.ip": "10.0.0.5", "destination.port": "443", "user.name": "Alice",
@@ -97,3 +107,15 @@ def test_a_hostile_pattern_cannot_stop_the_intake():
     assert not found("x:/(a|aa)+$/", evil)
     assert not found("x:" + "*a" * 30 + "b", evil)
     assert time.process_time() - started < 1.5
+
+
+def test_a_slow_expression_runs_out_of_patience():
+    """Ten thousand events and a pattern that takes its whole time on each would be eight minutes."""
+    slow, line = "(a|a)+$|(b+)+c", "a" * 2_000 + "!"
+    began = time.perf_counter()
+    with patience() as spent:
+        for _ in range(10_000):
+            regex_found(slow, line)
+        assert regex_found("fail.d", "Failed password")          # the others go on
+    assert REGEX_BATCH <= spent[slow] < 3 * REGEX_BATCH and time.perf_counter() - began < 6
+    assert regex_found(slow, "aaa")                              # and so does it, next time

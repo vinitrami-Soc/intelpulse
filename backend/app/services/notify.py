@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..db import session_scope
 from ..models import Alert, Case, Notice, Notifier, User, Workspace, utcnow
-from ..net import build_client
+from ..net import EgressBlocked, build_client
 from ..platform import mail
 from ..platform.box import server_box
 from ..platform.errors import ApiError
@@ -219,10 +219,17 @@ async def _send(db: AsyncSession, notifier: Notifier, m: dict[str, Any]) -> None
     if target.get("secret"):
         headers["X-IntelPulse-Signature"] = "sha256=" + hmac.new(target["secret"].encode(), content, hashlib.sha256).hexdigest()
     host = (httpx.URL(target["url"]).host or "").lower()
-    async with build_client(extra_hosts=frozenset({host}), follow_redirects=False, timeout=15) as client:
-        answer = await client.post(target["url"], content=content, headers=headers)
-    if answer.status_code >= 300:
-        raise ValueError(f"it answered {answer.status_code}")
+    try:
+        async with asyncio.timeout(20), build_client(extra_hosts=frozenset({host}), follow_redirects=False, timeout=15) as client, \
+                client.stream("POST", target["url"], content=content, headers=headers) as answer:
+            status = answer.status_code            # the rest of the answer is not read
+    except EgressBlocked as exc:                   # an admin of one workspace is not told what a name is inside this network
+        logger.warning("a channel's address was refused", extra={"host": host, "reason": str(exc)})
+        raise ValueError("this server may not reach that address") from exc
+    except TimeoutError as exc:
+        raise ValueError("it took too long to answer") from exc
+    if status >= 300:
+        raise ValueError(f"it answered {status}")
 
 
 async def deliver(limit: int = 50) -> int:

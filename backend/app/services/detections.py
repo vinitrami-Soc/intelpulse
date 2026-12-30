@@ -1,6 +1,7 @@
 """A workspace's detections: the built-in pack as it has tuned it, and its own rules."""
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from typing import Any
@@ -15,7 +16,7 @@ from ..platform.errors import ApiError
 from ..siem import attack, sql
 from ..siem.detect import RuleSet, run
 from ..siem.pack import builtin
-from ..siem.query import QueryError, simplify
+from ..siem.query import QueryError, patience, simplify
 from ..siem.query import parse as parse_query
 from ..siem.sigma import LEVELS, SigmaError, from_query, load
 
@@ -228,14 +229,19 @@ async def attempt(db: AsyncSession, workspace_id: int, source: dict[str, Any], h
     rules = RuleSet([rule, *({**known[b], "enabled": False} for b in rule.get("bases", ()))])
     dialect = db.bind.dialect.name
     wanted = [sql.where(rules.where(r), dialect) for r in rules.tests]
-    rows = (await db.execute(
+    rows = (await sql.bounded(db,
         select(LogEvent.t, LogEvent.fields, LogEvent.message, LogEvent.id)
         .where(LogEvent.workspace_id == workspace_id, LogEvent.t >= now_ms() - hours * 3_600_000, or_(*wanted))
         .order_by(LogEvent.t.desc()).limit(TRY_EVENTS + 1)
     )).all()
     # by position: SQLAlchemy keeps `row.t` for itself
     events = [(at, {**fields, "message": message}) for at, fields, message, _ in rows[:TRY_EVENTS]]
-    alerts = run(rules, events)
+
+    def tried() -> list[dict[str, Any]]:
+        with patience():
+            return run(rules, events)
+
+    alerts = await asyncio.to_thread(tried)       # seconds of work: the server answers others meanwhile
     ids = [row[3] for row in rows]
     return {
         "rule": shown({**rule, "builtin": False}),
