@@ -23,7 +23,7 @@ async def get_lists(
     actor: Actor = Depends(require_actor),
     session: AsyncSession = DB,
 ) -> list[ListEntryOut]:
-    query = select(ListEntry).where(ListEntry.workspace_id == actor.workspace_id).order_by(ListEntry.created_at.desc())
+    query = select(ListEntry).where(ListEntry.workspace_id == actor.workspace_id).order_by(ListEntry.created_at.desc(), ListEntry.id.desc())
     if list_type:
         query = query.where(ListEntry.list_type == list_type)
     rows = (await session.execute(query)).scalars().all()

@@ -154,7 +154,7 @@ async def _open_alerts(db: AsyncSession, workspace_id: int, groups: list[_Group]
     for start in range(0, len(keys), 500):
         for alert in (await db.execute(
             select(Alert).where(Alert.workspace_id == workspace_id, Alert.last >= since, Alert.key.in_(keys[start:start + 500]))
-            .order_by(Alert.last)
+            .order_by(Alert.last, Alert.id)
         )).scalars():
             found[alert.rule_id, alert.key] = alert
     return found

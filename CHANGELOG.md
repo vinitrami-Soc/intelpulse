@@ -131,6 +131,8 @@ keep every account, case, setting, sealed key and audit record. Then:
   takes. Its requests and its queue are bounded in bytes.
 - The egress guard sees an IPv4 address written inside an IPv6 one, and at most 1 MB is read of the answer of an
   address an admin typed. Reviewed for 3.0: [docs/SECURITY-REVIEW-3.0.md](docs/SECURITY-REVIEW-3.0.md).
+- Things that happened in the same millisecond, or scored the same, could come in another order from Postgres each
+  time they were asked for.
 - A number too large for its column, a zero byte in text and `{"status": null}` for a case were each a `500`.
   Every route is now fuzzed from the OpenAPI document (`tests/test_api_fuzz.py`), on SQLite and on Postgres.
 - A search read the events ten times: for the page, the total, the chart, and each list of common values. It reads
