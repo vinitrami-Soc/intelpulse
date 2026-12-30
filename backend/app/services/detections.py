@@ -232,7 +232,7 @@ async def attempt(db: AsyncSession, workspace_id: int, source: dict[str, Any], h
     rows = (await sql.bounded(db,
         select(LogEvent.t, LogEvent.fields, LogEvent.message, LogEvent.id)
         .where(LogEvent.workspace_id == workspace_id, LogEvent.t >= now_ms() - hours * 3_600_000, or_(*wanted))
-        .order_by(LogEvent.t.desc()).limit(TRY_EVENTS + 1)
+        .order_by(LogEvent.t.desc(), LogEvent.id.desc()).limit(TRY_EVENTS + 1)
     )).all()
     # by position: SQLAlchemy keeps `row.t` for itself
     events = [(at, {**fields, "message": message}) for at, fields, message, _ in rows[:TRY_EVENTS]]

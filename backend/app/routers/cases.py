@@ -78,7 +78,7 @@ async def list_cases(
                            func.lower(IndicatorResult.value).contains(text, autoescape=True)),
         ))
     rows = (
-        await session.execute(query.order_by(*((_urgency.desc(),) if sort == "priority" else ()), Case.created_at.desc()).limit(limit).offset(offset))
+        await session.execute(query.order_by(*((_urgency.desc(),) if sort == "priority" else ()), Case.created_at.desc(), Case.id).limit(limit).offset(offset))
     ).scalars().all()
     assignees = {row.assignee_id for row in rows if row.assignee_id}
     people = {
@@ -121,7 +121,7 @@ async def get_case(
         await session.execute(
             select(IndicatorResult)
             .where(IndicatorResult.case_id == case_id)
-            .order_by(IndicatorResult.score.desc())
+            .order_by(IndicatorResult.score.desc(), IndicatorResult.id)
         )
     ).scalars().all()
     return {

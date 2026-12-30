@@ -131,15 +131,17 @@ if (ENGINE !== "webkit") {                 // Safari's Tab skips links unless it
     await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
     for (let i = 0; i < 45; i++) {
       await page.keyboard.press("Tab");
+      /* a frame between presses: Firefox scrolls once a frame, and of three presses inside one it follows the first */
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       const unseen = () => page.evaluate(() => {
         const el = document.activeElement;
         if (!el || el === document.body) return "";
         const r = el.getBoundingClientRect(), box = el.closest("label") ? el.closest("label").getBoundingClientRect() : r;
         const hidden = !el.checkVisibility({ visibilityProperty: true }) || box.width < 1 || box.right < 1 || box.left > innerWidth - 1 || box.bottom < 1 || box.top > innerHeight - 1;
-        return hidden ? el.tagName.toLowerCase() + "#" + el.id + " “" + (el.getAttribute("aria-label") || el.textContent).trim().slice(0, 30) + "”" : "";
+        return hidden ? el.tagName.toLowerCase() + "#" + el.id + " “" + (el.getAttribute("aria-label") || el.textContent).trim().slice(0, 30) + "” at " + [box.left, box.top, box.width, box.height].map(Math.round) + ", scrolled to " + Math.round(scrollY) : "";
       });
       let bad = await unseen();
-      if (bad) { await page.waitForTimeout(500); bad = await unseen(); }      // it may still be scrolling there
+      for (let wait = 0; bad && wait < 10; wait++) { await page.waitForTimeout(100); bad = await unseen(); }      // it may still be scrolling there
       if (bad) { lost.push(where + ", press " + (i + 1) + ": " + bad); break; }
     }
     await context.close();

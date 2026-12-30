@@ -258,7 +258,7 @@ put the old `deploy/.env` in place of the new one (before the first start, or fo
 
 ```bash
 deploy/update.sh             # the newest commit of the branch you are on
-deploy/update.sh v2.1.0      # a release tag, or a branch (main), or a commit
+deploy/update.sh v3.0.0      # a release tag, or a branch (main), or a commit
 ```
 
 It refuses to run over local changes, backs up, fetches the code, pulls the database's, Redis's and
@@ -319,7 +319,7 @@ you keep dumps made with it ([SECURITY.md](SECURITY.md#rotating-encryption_key))
 cd ~/intelpulse
 docker compose -f deploy/compose.yml ps                 # what runs, and its health
 docker compose -f deploy/compose.yml logs -f app        # the app (worker and beat by their names)
-deploy/update.sh v2.1.0                                 # deploy by hand
+deploy/update.sh v3.0.0                                 # deploy by hand
 ```
 
 ## Troubleshooting
